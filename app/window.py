@@ -529,8 +529,8 @@ class V3RApp:
         folder = self.last_run
         if folder is None or self.scene.load(folder):
             return
-        if not (folder / "mesh" / "mesh.json").is_file() or not list((folder / "bundle").glob("*.npz")):
-            return  # stopped early or not a Solv3R + mesh run: Build mesh makes everything later
+        if not list((folder / "bundle").glob("*.npz")):
+            return  # not a Solv3R run: there is no depth bundle to build the scene from
         self._status("meshing", "Building the dense 3D scene ...")
         command = [self.runner.python, "-m", "showcase", str(folder)]
         done: list[subprocess.CompletedProcess[str]] = []

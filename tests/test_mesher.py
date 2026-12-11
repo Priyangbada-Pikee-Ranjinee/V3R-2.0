@@ -105,7 +105,11 @@ def test_voxel_grows_on_long_flights_and_errors_are_clear(tmp_path: Path) -> Non
     for f in frames:
         f["extrinsic"] = f["extrinsic"].copy()
     frames[-1]["extrinsic"][0, 3] = 1e5
-    assert choose_voxel(frames, 0.01) > 0.5  # sqrt(1e5 * 21 / 4e6) cells cap
+    assert choose_voxel(frames, 0.01) > 0.4  # a 1e5-wide flight: the voxel grows to keep the cell cap
+    oblique = [dict(f, depth=f["depth"].copy()) for f in load_bundle(run / "bundle")]
+    for frame in oblique:  # the top third of every image sees a far horizon (500x farther than the ground)
+        frame["depth"][: frame["depth"].shape[0] // 3] = 5000.0
+    assert choose_voxel(oblique, 0.01) < 1.0  # the horizon is beyond the far limit, so it does not blow up the grid
     empty = tmp_path / "b"
     (empty / "bundle").mkdir(parents=True)
     with pytest.raises(MeshError, match="at least 2 bundle frames"):

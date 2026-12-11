@@ -104,16 +104,45 @@ def load_bundle(folder: Path) -> list[dict[str, np.ndarray]]:
     return frames
 
 
+_FAR_FACTOR = 3.0  # depth beyond 3 x the frame's median (far hills, horizon, sky) is not meshed
+
+
+def depth_limit(depth: NDArray) -> float:
+    """Return the farthest depth worth meshing in a frame: 3 x its median valid depth."""
+    valid = depth[np.isfinite(depth) & (depth > 0)]
+    return float(_FAR_FACTOR * np.median(valid)) if valid.size else 0.0
+
+
 def choose_voxel(frames: list[dict[str, np.ndarray]], ratio: float) -> float:
-    """Return the TSDF voxel: ratio x median depth, enlarged so the ground stays under the cell cap."""
+    """Return the TSDF voxel: ratio x median depth, enlarged so the meshed area stays under the cell cap.
+
+    The area is measured from the points that will really be fused (depth within the far limit),
+    so oblique footage with a distant horizon gets a coarser voxel instead of running out of memory.
+    """
     depths = np.concatenate([f["depth"][np.isfinite(f["depth"]) & (f["depth"] > 0)].ravel() for f in frames])
     if depths.size == 0:
         raise MeshError("the bundle has no valid depth")
     median = float(np.median(depths))
-    centres = np.stack([f["extrinsic"][:3, 3] for f in frames])
-    span = np.ptp(centres, axis=0)
-    footprint = (float(np.sort(span)[-1]) + 2.0 * median) * (float(np.sort(span)[-2]) + 2.0 * median)
+    sample = np.vstack([_sample_points(f) for f in frames])
+    if len(sample) < 3:
+        return ratio * median
+    lo, hi = np.percentile(sample, 1, axis=0), np.percentile(sample, 99, axis=0)
+    spans = np.sort(hi - lo)
+    footprint = max(float(spans[-1] * spans[-2]), 1e-12)
     return max(ratio * median, float(np.sqrt(footprint / _MAX_SURFACE_CELLS)))
+
+
+def _sample_points(frame: dict[str, np.ndarray], stride: int = 8) -> NDArray[np.float64]:
+    """Return a sparse set of the frame's world points that the TSDF will fuse."""
+    depth = frame["depth"][::stride, ::stride].astype(np.float64)
+    limit = depth_limit(frame["depth"])
+    v, u = np.mgrid[0 : frame["depth"].shape[0] : stride, 0 : frame["depth"].shape[1] : stride].astype(np.float64)
+    keep = np.isfinite(depth) & (depth > 0) & (depth <= limit)
+    K, c2w = frame["K"].astype(np.float64), frame["extrinsic"].astype(np.float64)
+    x = (u[keep] - K[0, 2]) / K[0, 0] * depth[keep]
+    y = (v[keep] - K[1, 2]) / K[1, 1] * depth[keep]
+    camera = np.stack([x, y, depth[keep]], 1)
+    return camera @ c2w[:3, :3].T + c2w[:3, 3]
 
 
 def _fuse(o3d: Any, frames: list[dict[str, np.ndarray]], voxel: float, conf_quantile: float) -> Any:
@@ -147,8 +176,8 @@ def _fuse(o3d: Any, frames: list[dict[str, np.ndarray]], voxel: float, conf_quan
 
 
 def _clean_depth(depth: NDArray, conf: NDArray, quantile: float) -> NDArray[np.float32]:
-    """Zero out unconfident pixels and depth edges (flying pixels between foreground and background)."""
-    valid = np.isfinite(depth) & (depth > 0)
+    """Zero out far, unconfident and depth-edge pixels (flying pixels between foreground and background)."""
+    valid = np.isfinite(depth) & (depth > 0) & (depth <= depth_limit(depth))
     out = np.where(valid, depth, 0.0).astype(np.float32)
     gy, gx = np.gradient(out)  # edges of the depth itself, before any confidence holes are cut
     edge = valid & (np.hypot(gx, gy) > 0.05 * np.maximum(out, 1e-6))

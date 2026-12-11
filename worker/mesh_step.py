@@ -30,24 +30,25 @@ def build_run_mesh(
     """Build the mesh when enabled and a bundle exists; return the report line ('' when skipped)."""
     if live.build_mesh != "on" or not any(run.bundle_dir().glob("*.npz")):
         return ""
+    status("meshing", "building the dense Solv3R scene for the 3D VIEW", True)
+    scene_line = _showcase(run, log, channel)  # first: the 3D VIEW must not wait on (or lose to) the mesh
     status("meshing", "building the textured 3D mesh (TSDF + full-res colours)", True)
     command = [sys.executable, "-m", "mesher", str(run.root), "--voxel-ratio", str(live.mesh_voxel_ratio),
                "--faces", str(live.mesh_face_budget)]  # fmt: skip
-    reply = _run_json(command, log, timeout_s=600)
+    reply = _run_json(command, log, timeout_s=300)
     if not reply.get("ok"):
-        return f"Mesh failed: {reply.get('error')} (try again with: python -m mesher {run.root})"
+        return f"{scene_line}\n\nMesh failed: {reply.get('error')} (try again with: python -m mesher {run.root})"
     channel.send(MeshMessage(str(reply["ply"]), int(reply["faces"]), units))  # type: ignore[call-overload]
     line = (
         f"{reply['faces']} faces from {reply['frames']} frames in {float(reply['seconds']):.1f} s "  # type: ignore[arg-type]
         f"(voxel {float(reply['voxel']):.3g}): `{reply['ply']}`"  # type: ignore[arg-type]
     )
-    status("meshing", "building the dense Solv3R scene and the 3D viewer", True)
-    return line + "\n\n" + _showcase(run, log, channel)
+    return scene_line + "\n\n" + line
 
 
 def _showcase(run: RunFolder, log: IO[str], channel: Channel) -> str:
     """Build the dense scene + browser viewer in a separate process (torch stays out of the worker)."""
-    reply = _run_json([sys.executable, "-m", "showcase", str(run.root)], log, timeout_s=900)
+    reply = _run_json([sys.executable, "-m", "showcase", str(run.root)], log, timeout_s=600)
     if reply.get("event") == "scene":
         scene = str(run.root / "solv3r" / "scene.npz")
         channel.send(ShowcaseMessage(scene, str(reply["viewer"]), int(reply["points"])))  # type: ignore[call-overload]

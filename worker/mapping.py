@@ -2,8 +2,7 @@
 
 Window 0 defines the map. Each later window shares its first frames with the previous accepted
 window; the same pixels give two 3D estimates, and a robust Sim(3) fit maps the new window onto
-the map. A window whose fit error is too large is rejected and counted, never forced in.
-This module does NOT read video, run models, publish messages or import bpy.
+the map. A bad-fit window is rejected and counted. No video, models, messages or bpy here.
 """
 
 from __future__ import annotations
@@ -121,14 +120,16 @@ class GlobalMap:
         return result.sim, result.rmse / self._tail_depth
 
     def _anchor(self, world: NDArray[np.float64], recon: Recon, sim: Sim3, centres: NDArray[np.float64]) -> None:
-        """Fit the ground plane on window 0 and create the level frame and the target tracker."""
+        """Fit the ground plane on window 0; create the level frame and the tracker (merging over half the
+        viewing distance when that exceeds the flight height, as in oblique footage)."""
         mask = recon.conf >= np.quantile(recon.conf, self.settings.cloud_conf_quantile)
         ground_points = world[mask & np.isfinite(world).all(-1)]
         step = max(1, len(ground_points) // _GROUND_SAMPLE)
         plane = fit_plane_trimmed(ground_points[::step], self.settings.ground_keep_fraction)
         right = sim.rotation @ recon.c2w[0, :, 0].astype(np.float64)
         self.level = level_frame(plane, centres, right, self.settings.flight_altitude_m)
-        self.tracker = TargetTracker(self.settings.target_merge_ratio * self.level.flight_height)
+        view = np.median(np.linalg.norm(ground_points[::step] - centres[0], axis=1)) * self.level.transform.scale
+        self.tracker = TargetTracker(self.settings.target_merge_ratio * max(self.level.flight_height, 0.5 * view))
 
     def _cloud(self, world: NDArray[np.float64], recon: Recon, new_from: int) -> tuple[NDArray, NDArray]:
         """Return confident, evenly subsampled points and colours of the new frames, levelled."""

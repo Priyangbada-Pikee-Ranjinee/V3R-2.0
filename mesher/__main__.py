@@ -20,12 +20,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     options = MeshOptions(voxel_ratio=args.voxel_ratio, face_budget=args.faces, full_res=not args.low_res_colours)
     try:
-        result = build_mesh(args.run_folder, options)
+        result = build_mesh(args.run_folder, options, progress=_progress)
     except MeshError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return 2
     print(json.dumps({"ok": True, **asdict(result)}))
     return 0
+
+
+def _progress(stage: str, done: int, total: int) -> None:
+    """Print one progress line the app and the worker show while the mesh is built."""
+    print(json.dumps({"event": "progress", "stage": stage, "done": done, "total": total}), flush=True)
 
 
 if __name__ == "__main__":

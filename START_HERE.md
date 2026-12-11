@@ -52,6 +52,11 @@ If it says *Python 3.11 not found* or *Git not found*, install that one and doub
 7. **3D VIEW** tab: the dense Solv3R scene of the run. Drag to turn, Shift+drag to move, wheel to
    zoom. **Open 3D viewer (browser)** opens Solv3R's own viewer (needs internet the first time),
    **Make 3D film** renders a fly-around video with the pins (a few minutes on a laptop).
+   **Points / Mesh** switch between the dense Solv3R points and the textured mesh. The tab opens
+   and updates by itself when the 3D view and the mesh are ready; the status line shows each step
+   with a progress bar, e.g. `Mesh 2/2 · fusing depth frames into 3D 7/13 [######------] 54% · 0:42`.
+8. **CAMERA VIEW** tab: **Full screen** (or double-click the video) plays the video over the whole
+   screen. Space = play/pause, Left/Right = 5 s back/forward, Esc = back to the app.
 
 ## C. See it in 3D (Blender)
 

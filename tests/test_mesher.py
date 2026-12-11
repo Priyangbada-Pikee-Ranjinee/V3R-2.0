@@ -76,8 +76,13 @@ def _bundle(root: Path, frames: int = 8, with_level: bool = True) -> Path:
 
 def test_mesh_has_the_box_in_red_and_lands_in_the_level_frame(tmp_path: Path) -> None:
     run = _bundle(tmp_path)
-    result = build_mesh(run, MeshOptions(voxel_ratio=0.01, face_budget=50_000, conf_quantile=0.0))
+    steps: list[tuple[str, int, int]] = []
+    options = MeshOptions(voxel_ratio=0.01, face_budget=50_000, conf_quantile=0.0)
+    result = build_mesh(run, options, progress=lambda *step: steps.append(step))
     assert result.faces > 1000 and result.faces <= 50_000
+    fused = [s for s in steps if s[0].startswith("fusing")]
+    assert fused[-1][1] == fused[-1][2] == len(list((run / "bundle").glob("*.npz")))  # every frame is counted
+    assert steps[-1][0].startswith("finding obstacles")
     mesh = o3d.io.read_triangle_mesh(result.ply)
     vertices, colors = (
         np.asarray(mesh.vertices),

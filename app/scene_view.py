@@ -122,6 +122,37 @@ def _pin(image: NDArray[np.uint8], centre: tuple[int, int], text: str, colour: t
                 cv2.LINE_AA)  # fmt: skip
 
 
+def mesh_samples(
+    vertices: NDArray, faces: NDArray, colors: NDArray, count: int = 500_000, seed: int = 0
+) -> tuple[NDArray[np.float32], NDArray[np.uint8]]:
+    """Return points spread evenly over the mesh surface (by face area) with the colour of the nearest corner,
+    so the point renderer shows the mesh as a solid, filled surface."""
+    vertices = np.asarray(vertices, np.float64)
+    faces = np.asarray(faces, np.int64)
+    colors = np.asarray(colors)
+    if colors.dtype != np.uint8:
+        colors = (np.clip(colors, 0.0, 1.0) * 255).astype(np.uint8) if colors.max() <= 1.0 else colors.astype(np.uint8)
+    colors = colors[:, :3]
+    if len(faces) == 0:
+        return vertices.astype(np.float32), colors
+    a, b, c = vertices[faces[:, 0]], vertices[faces[:, 1]], vertices[faces[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    rng = np.random.default_rng(seed)
+    chosen = (
+        rng.choice(len(faces), size=count, p=area / area.sum())
+        if area.sum() > 0
+        else rng.integers(0, len(faces), count)
+    )
+    r1, r2 = rng.random(count), rng.random(count)
+    flip = r1 + r2 > 1.0
+    r1[flip], r2[flip] = 1.0 - r1[flip], 1.0 - r2[flip]
+    weights = np.stack([1.0 - r1 - r2, r1, r2], 1)
+    corners = np.stack([a[chosen], b[chosen], c[chosen]], 1)
+    points = (corners * weights[..., None]).sum(1)
+    nearest = faces[chosen, weights.argmax(1)]
+    return points.astype(np.float32), colors[nearest]
+
+
 class SceneView:
     """The 3D VIEW tab widget: holds the loaded scene and the orbit, redraws on mouse input."""
 
@@ -134,6 +165,8 @@ class SceneView:
         self.points = np.zeros((0, 3), np.float32)
         self.colors = np.zeros((0, 3), np.uint8)
         self.path = np.zeros((0, 3), np.float32)
+        self.layers: dict[str, tuple[NDArray, NDArray]] = {}
+        self.mode = "points"
         self._drag: tuple[int, int, Orbit, bool] | None = None
         self._photo: tk.PhotoImage | None = None
         self._pending = False
@@ -146,14 +179,32 @@ class SceneView:
         self.label.bind("<Button-5>", lambda _e: self.zoom(1 / 0.85))
         self.label.bind("<Configure>", lambda _e: self.schedule())
 
-    def load(self, folder: Path) -> bool:
-        """Load run/solv3r/scene.npz; return True when the run has one."""
-        path = folder / "solv3r" / "scene.npz"
-        if not path.is_file():
+    def load(self, folder: Path, keep_view: bool = False) -> bool:
+        """Load the run's dense scene (solv3r/scene.npz) and its mesh (mesh/mesh.npz); True if either exists."""
+        scene, mesh = folder / "solv3r" / "scene.npz", folder / "mesh" / "mesh.npz"
+        self.layers = {}
+        if scene.is_file():
+            with np.load(scene) as data:
+                self.layers["points"] = (data["points"], data["colors"])
+                self.path = data["cameras"]
+        if mesh.is_file():
+            with np.load(mesh) as data:
+                self.layers["mesh"] = mesh_samples(data["vertices"], data["faces"], data["colors"])
+        if not self.layers:
             return False
-        with np.load(path) as data:
-            self.points, self.colors, self.path = data["points"], data["colors"], data["cameras"]
-        self.folder, self.orbit = folder, Orbit()
+        if self.mode not in self.layers:
+            self.mode = next(iter(self.layers))
+        same = keep_view and self.folder == folder
+        self.folder, self.orbit = folder, self.orbit if same else Orbit()
+        self.show(self.mode)
+        return True
+
+    def show(self, mode: str) -> bool:
+        """Show the 'points' (dense Solv3R scene) or the 'mesh' layer; False when the run has no such layer."""
+        if mode not in self.layers:
+            return False
+        self.mode = mode
+        self.points, self.colors = self.layers[mode]
         self.schedule()
         return True
 
@@ -162,6 +213,7 @@ class SceneView:
         self.points = np.zeros((0, 3), np.float32)
         self.colors = np.zeros((0, 3), np.uint8)
         self.path = np.zeros((0, 3), np.float32)
+        self.layers = {}
         self.folder = None
         self._photo = None
         self.label.config(image="", text=message)

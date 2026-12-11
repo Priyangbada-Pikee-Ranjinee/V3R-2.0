@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,9 @@ class SceneResult:
     frames: int
 
 
-def build_scene(run_folder: str | Path, viewer: bool = True) -> SceneResult:
+def build_scene(
+    run_folder: str | Path, viewer: bool = True, progress: Callable[[str, int, int], None] | None = None
+) -> SceneResult:
     """Write run/solv3r/scene.ply, scene.npz and (optionally) viewer.html; raise ShowcaseError if impossible."""
     try:
         import torch
@@ -48,10 +51,13 @@ def build_scene(run_folder: str | Path, viewer: bool = True) -> SceneResult:
         from solv3r.viewer.pack import stream_export
     except ImportError as exc:
         raise ShowcaseError(f"Solv3R is not installed here: {exc} (run UPDATE_SOLV3R.bat)") from exc
+    tell = progress or (lambda _stage, _done, _total: None)
     run = Path(run_folder)
+    tell("reading the depth frames", 0, 1)
     frames = _load(run / "bundle")
     stream, images, times = _stream(frames, run / "bundle" / "level.json")
     tensor = torch.from_numpy(images).permute(0, 3, 1, 2).contiguous()
+    tell(f"merging {len(frames)} frames into dense 3D points", 0, 1)
     xyz, rgb = stream_export(tensor, stream, keep=1.0, sky=False)
     out = run / "solv3r"
     out.mkdir(parents=True, exist_ok=True)
@@ -63,6 +69,7 @@ def build_scene(run_folder: str | Path, viewer: bool = True) -> SceneResult:
         c2w=stream.c2w.astype(np.float32),
     )  # fmt: skip
     if viewer:
+        tell("writing the browser 3D viewer", 0, 1)
         labels = [f"{t:.0f} s" for t in times]
         save_stream_viewer(str(html), tensor, stream, labels=labels, title=f"V3R · {run.name}", horizon=3.0)
     _note(out / "scene.json", points=int(len(xyz)), frames=len(frames))

@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     run = Path(args.run_folder)
     try:
         if not args.film_only:
-            scene = build_scene(run, viewer=not args.no_viewer)
+            scene = build_scene(run, viewer=not args.no_viewer, progress=_progress)
             print(json.dumps({"event": "scene", "points": scene.points, "ply": scene.ply, "viewer": scene.viewer}))
         if args.film or args.film_only:
             from showcase.film import make_film
@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
             def progress(done: int, total: int) -> None:
                 if done % 12 == 0 or done == total:
                     print(json.dumps({"event": "film_progress", "done": done, "total": total}), flush=True)
+                    _progress("rendering the 3D film", done, total)
 
             film = make_film(run, seconds=args.seconds, size=(width, height), progress=progress)
             print(json.dumps({"event": "film", "file": str(film)}))
@@ -44,6 +45,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"event": "error", "error": str(exc)}))
         return 2
     return 0
+
+
+def _progress(stage: str, done: int, total: int) -> None:
+    """Print one progress line (shown by the app and the worker)."""
+    print(json.dumps({"event": "progress", "stage": stage, "done": done, "total": total}), flush=True)
 
 
 if __name__ == "__main__":

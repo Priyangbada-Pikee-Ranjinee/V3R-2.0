@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -52,33 +53,44 @@ class MeshResult:
     unassigned_faces: int
 
 
-def build_mesh(run_folder: str | Path, options: MeshOptions | None = None) -> MeshResult:
-    """Build the textured mesh of a run; raises MeshError when it cannot."""
+Progress = Callable[[str, int, int], None]  # (stage text, done, total)
+
+
+def build_mesh(
+    run_folder: str | Path, options: MeshOptions | None = None, progress: Progress | None = None
+) -> MeshResult:
+    """Build the textured mesh of a run; raises MeshError when it cannot. progress gets every step."""
     options = options or MeshOptions()
+    tell: Progress = progress or (lambda _stage, _done, _total: None)
     try:
         import open3d as o3d
     except ImportError as exc:
         raise MeshError("open3d is not installed (run 1_SETUP.bat)") from exc
     start = time.perf_counter()
     run = Path(run_folder)
+    tell("reading the depth frames", 0, 1)
     frames = load_bundle(run / "bundle")
     voxel = choose_voxel(frames, options.voxel_ratio)
-    mesh = _fuse(o3d, frames, voxel, options.conf_quantile)
+    mesh = _fuse(o3d, frames, voxel, options.conf_quantile, tell)
+    tell("cleaning and simplifying the surface", 0, 1)
     mesh = _clean(mesh, options.face_budget)
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.triangles, dtype=np.int64)
     if len(faces) == 0:
         raise MeshError("the TSDF produced no surface (too few frames or depth?)")
+    tell(f"colouring {len(faces)} faces from the full-size frames", 0, 1)
     colors, info = project_colors(
         vertices, faces, _views(frames, options.full_res), options.max_angle_deg, options.depth_tolerance
     )
     vertices = _to_level(vertices, run / "bundle" / "level.json")
     out = run / "mesh"
     out.mkdir(parents=True, exist_ok=True)
+    tell("saving the mesh files", 0, 1)
     result = _write(o3d, out, vertices, faces, colors, info, voxel, len(frames), time.perf_counter() - start)
     try:
         from mesher.obstacles import build_heightmap
 
+        tell("finding obstacles (height map)", 0, 1)
         grids = build_heightmap(vertices, run / "bundle" / "level.json", out / "heightmap.npz")
         _note(out / "mesh.json", obstacle_fraction=float(grids["obstacle"][grids["known"]].mean()))
     except (ImportError, ValueError, MemoryError) as exc:  # the mesh is still useful without obstacles
@@ -145,7 +157,7 @@ def _sample_points(frame: dict[str, np.ndarray], stride: int = 8) -> NDArray[np.
     return camera @ c2w[:3, :3].T + c2w[:3, 3]
 
 
-def _fuse(o3d: Any, frames: list[dict[str, np.ndarray]], voxel: float, conf_quantile: float) -> Any:
+def _fuse(o3d: Any, frames: list[dict[str, np.ndarray]], voxel: float, conf_quantile: float, tell: Progress) -> Any:
     """Integrate every frame's confident depth into a CPU voxel-block TSDF and extract its mesh.
 
     Uses Open3D's tensor VoxelBlockGrid: the legacy ScalableTSDFVolume returns no triangles in
@@ -162,7 +174,8 @@ def _fuse(o3d: Any, frames: list[dict[str, np.ndarray]], voxel: float, conf_quan
         block_count=50_000,
         device=device,
     )
-    for frame in frames:
+    for index, frame in enumerate(frames):
+        tell("fusing depth frames into 3D", index, len(frames))
         depth = _clean_depth(frame["depth"], frame["conf"], conf_quantile)
         if not (depth > 0).any():
             continue
@@ -172,6 +185,8 @@ def _fuse(o3d: Any, frames: list[dict[str, np.ndarray]], voxel: float, conf_quan
         extrinsic = core.Tensor(np.linalg.inv(frame["extrinsic"].astype(np.float64)))
         blocks = grid.compute_unique_block_coordinates(image, intrinsic, extrinsic, 1.0, depth_max, 4.0)
         grid.integrate(blocks, image, intrinsic, extrinsic, 1.0, depth_max, 4.0)
+    tell("fusing depth frames into 3D", len(frames), len(frames))
+    tell("extracting the surface", 0, 1)
     return grid.extract_triangle_mesh(weight_threshold=1.0).to_legacy()
 
 

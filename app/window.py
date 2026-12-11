@@ -8,7 +8,6 @@ Left: video, settings, start, status. Right: live counters, top-down map and the
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -22,13 +21,14 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import numpy as np
 
 from app import blender_link, theme
+from app.helper_run import last_error, run_helper
 from app.image_panel import ImagePanel, newest_boxed_frame
 from app.map_render import Pin
 from app.map_view import MapView
 from app.objects import ObjectList
 from app.objects_dialog import ObjectsDialog
 from app.rescue_view import RescueState
-from app.runner import _NO_WINDOW, RunController, probe
+from app.runner import RunController, probe
 from app.scene_view import SceneView
 from app.state import AppSettings, LiveRun
 from app.theme import BG, CARD, MUTED, PANEL, FlatButton, Segmented, StatTile, StatusPill, card, label
@@ -236,7 +236,7 @@ class V3RApp:
             return FlatButton(parent, text, command, theme.RAISED, theme.RAISED_HOVER, bold=True, padx=10, pady=1)
 
         self.player = VideoPlayer(player_head, self.camera.label, self.camera.caption, button)
-        self.player.play_button.configure(command=self._play)
+        self.player.play_command = self._play
 
     def _build_table(self, frame: tk.Frame) -> None:
         frame.pack(fill="x", pady=(10, 0))
@@ -276,6 +276,8 @@ class V3RApp:
         head = tk.Frame(tab, bg=CARD)
         head.pack(fill="x", padx=10, pady=(6, 4))
         for text, command in (
+            ("Points", lambda: self._scene_layer("points")),
+            ("Mesh", lambda: self._scene_layer("mesh")),
             ("Reset view", lambda: self.scene.reset()),
             ("Open 3D viewer (browser)", self.open_viewer),
             ("Make 3D film", self.make_film),
@@ -287,6 +289,22 @@ class V3RApp:
         self.scene = SceneView(
             tab, "The dense Solv3R 3D scene appears here after a run with 'Solv3R + mesh'.", self._scene_pins
         )
+
+    def _scene_layer(self, mode: str) -> None:
+        if not self.scene.layers:
+            self._scene_tab_shown()
+        if self.scene.show(mode):
+            self._status(self.pill.state, f"3D view: {'textured mesh' if mode == 'mesh' else 'dense Solv3R points'}")
+        else:
+            what = "mesh (press Build mesh)" if mode == "mesh" else "dense scene"
+            self._status(self.pill.state, f"This run has no {what} yet")
+
+    def _show_3d(self, folder: Path, mode: str, text: str) -> None:
+        """Reload the run's 3D layers, show one of them and bring the 3D VIEW tab to the front."""
+        if self.scene.load(folder, keep_view=True):
+            self.scene.show(mode)
+            self.tabs.select(1)
+            self._status("done" if not self.active else "meshing", text)
 
     def _scene_pins(self) -> list[tuple[str, str, np.ndarray]]:
         pins = []
@@ -319,33 +337,29 @@ class V3RApp:
             _open_path(folder / "solv3r" / "viewer.html")
 
     def make_film(self) -> None:
-        """Render the Solv3R-style fly-around film with the rescue pins (a few minutes on a laptop)."""
-        folder = self._showcase_folder()
-        if folder is None:
+        """Render the Solv3R-style fly-around film with the rescue pins (builds the dense scene first if needed)."""
+        folder = self.scene.folder or self.last_run or self._newest_run()
+        if folder is None or not (
+            (folder / "solv3r" / "scene.ply").is_file() or list((folder / "bundle").glob("*.npz"))
+        ):
+            messagebox.showinfo("V3R", "No 3D data yet.\n\nRun a video with the 3D engine set to Solv3R first.")
             return
-        command = [self.runner.python, "-m", "showcase", str(folder), "--film-only"]
-        process = subprocess.Popen(
-            command, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=_NO_WINDOW
-        )
-        lines: list[str] = []
-        threading.Thread(target=lambda: lines.extend(process.stdout or []), daemon=True).start()
+        if self.active and self.runner.is_running():
+            messagebox.showinfo("V3R", "Wait until the run has finished, then make the film.")
+            return
+        has_scene = (folder / "solv3r" / "scene.ply").is_file()
+        command = [self.runner.python, "-m", "showcase", str(folder), "--film-only" if has_scene else "--film"]
 
-        def check() -> None:
-            progress = [x for x in lines if "film_progress" in x]
-            if process.poll() is None:
-                done = json.loads(progress[-1]) if progress else {"done": 0, "total": 1}
-                self._status("meshing", f"Making the 3D film ... {done['done']}/{done['total']} frames")
-                self.root.after(1000, check)
-                return
+        def done(code: int, lines: list[str]) -> None:
             film = folder / "solv3r" / "film.mp4"
-            if process.returncode == 0 and film.is_file():
-                self._status("done", f"3D film ready: {film.name}")
+            if code == 0 and film.is_file():
+                self._show_3d(folder, self.scene.mode, f"3D film ready: {film} - opening it")
                 _open_path(film)
             else:
-                self._status("failed", "3D film failed: " + "".join(lines)[-200:])
+                self._status("failed", "3D film failed: " + last_error(lines))
 
-        self._status("meshing", "Making the 3D film ...")
-        self.root.after(1000, check)
+        self._status("meshing", "3D film · starting (a few minutes on a laptop)")
+        run_helper(self.root, [command], REPO, lambda text: self._status("meshing", text), done, ["3D film"])
 
     # ---------- what to find ----------
     def _objects_text(self) -> str:
@@ -465,7 +479,7 @@ class V3RApp:
             self.settings.save(SETTINGS_FILE)
 
     def build_mesh(self) -> None:
-        """Build the textured mesh of the last run in the background (for stopped or older runs)."""
+        """Build the dense scene and the textured mesh of the last run, with live progress."""
         folder = self.last_run or self._newest_run()
         if folder is None or not list((folder / "bundle").glob("*.npz")):
             messagebox.showinfo("V3R", "No Solv3R run to mesh yet.\n\nRun with the 3D engine set to Solv3R first.")
@@ -473,32 +487,23 @@ class V3RApp:
         if self.active and self.runner.is_running():
             messagebox.showinfo("V3R", "Wait until the run has finished, then build the mesh.")
             return
-        self._status("meshing", f"Building the textured mesh of {folder.name} ...")
-        command = [self.runner.python, "-m", "mesher", str(folder)]
-        done: list[subprocess.CompletedProcess[str]] = []
+        commands = [
+            [self.runner.python, "-m", "showcase", str(folder)],
+            [self.runner.python, "-m", "mesher", str(folder)],
+        ]
 
-        def work() -> None:
-            mesh = subprocess.run(command, cwd=REPO, capture_output=True, text=True, creationflags=_NO_WINDOW)
-            if mesh.returncode == 0:  # then the dense Solv3R scene + browser viewer
-                scene = [self.runner.python, "-m", "showcase", str(folder)]
-                subprocess.run(scene, cwd=REPO, capture_output=True, text=True, creationflags=_NO_WINDOW)
-            done.append(mesh)
-
-        def check() -> None:
-            if not done:
-                self.root.after(500, check)
-                return
-            result = done[0]
-            if result.returncode == 0:
+        def done(code: int, lines: list[str]) -> None:
+            if code == 0:
                 if self.rescue.run_folder == folder and self.rescue.load_obstacles():
                     self.map.mark()
-                self.scene.load(folder)
-                self._status("done", f"Mesh ready in {folder.name}\\mesh - press Open in Blender")
+                self._show_3d(folder, "mesh", f"Mesh ready in {folder.name}\\mesh - shown in the 3D VIEW")
             else:
-                self._status("failed", "Mesh failed: " + (result.stdout or result.stderr).strip()[-200:])
+                self.scene.load(folder, keep_view=True)
+                self._status("failed", "Mesh failed: " + last_error(lines))
 
-        threading.Thread(target=work, name="v3r-mesh", daemon=True).start()
-        self.root.after(500, check)
+        self._status("meshing", f"Building the 3D view and mesh of {folder.name} ...")
+        run_helper(self.root, commands, REPO, lambda text: self._status("meshing", text), done,
+                   ["3D view 1/2", "Mesh 2/2"])  # fmt: skip
 
     def open_folder(self) -> None:
         _open_path(self.last_run or self._newest_run() or REPO / "runs")
@@ -525,31 +530,27 @@ class V3RApp:
         self.root.after(_POLL_MS, self._poll)
 
     def _finish_scene(self) -> None:
-        """After a run: show its dense scene, or build it now if the run made a bundle but no scene."""
+        """After a run: show its 3D (mesh first, else points), or build the dense scene if it is missing."""
         folder = self.last_run
-        if folder is None or self.scene.load(folder):
+        if folder is None:
+            return
+        if (folder / "solv3r" / "scene.npz").is_file() or (folder / "mesh" / "mesh.npz").is_file():
+            mode = "mesh" if (folder / "mesh" / "mesh.npz").is_file() else "points"
+            self._show_3d(
+                folder, mode, f"Run finished - 3D VIEW shows the {'mesh' if mode == 'mesh' else 'dense points'}"
+            )
             return
         if not list((folder / "bundle").glob("*.npz")):
             return  # not a Solv3R run: there is no depth bundle to build the scene from
-        self._status("meshing", "Building the dense 3D scene ...")
-        command = [self.runner.python, "-m", "showcase", str(folder)]
-        done: list[subprocess.CompletedProcess[str]] = []
-        threading.Thread(
-            target=lambda: done.append(
-                subprocess.run(command, cwd=REPO, capture_output=True, text=True, creationflags=_NO_WINDOW)
-            ),
-            daemon=True,
-        ).start()
 
-        def check() -> None:
-            if not done:
-                self.root.after(500, check)
-            elif self.scene.load(folder):
-                self._status("done", "Dense 3D scene ready - see the 3D VIEW tab")
+        def done(code: int, lines: list[str]) -> None:
+            if code == 0:
+                self._show_3d(folder, "points", "Dense 3D scene ready - see the 3D VIEW tab")
             else:
-                self._status("failed", "3D scene failed: " + (done[0].stdout or done[0].stderr).strip()[-200:])
+                self._status("failed", "3D scene failed: " + last_error(lines))
 
-        self.root.after(500, check)
+        command = [self.runner.python, "-m", "showcase", str(folder)]
+        run_helper(self.root, [command], REPO, lambda text: self._status("meshing", text), done, ["3D view"])
 
     def _apply(self, message: dict[str, object]) -> None:
         kind = message.get("type")
@@ -567,14 +568,16 @@ class V3RApp:
             self._upsert_row(message)
             self.map.mark()
         elif kind == "mesh":
-            obstacles = " Obstacles shown in red." if self.rescue.load_obstacles() else ""
-            self._status(
-                "meshing", f"Textured mesh ready ({message['faces']} faces).{obstacles} Open in Blender for 3D"
-            )
+            obstacles = " Obstacles shown in red on the map." if self.rescue.load_obstacles() else ""
             self.map.mark()
+            if self.last_run is not None:
+                text = f"Textured mesh ready ({message['faces']} faces) - shown in the 3D VIEW.{obstacles}"
+                self._show_3d(self.last_run, "mesh", text)
         elif kind == "showcase":
-            if self.last_run is not None and self.scene.load(self.last_run):
-                self._status("meshing", f"Dense Solv3R scene ready ({message['points']} points) - see the 3D VIEW tab")
+            if self.last_run is not None:
+                self._show_3d(
+                    self.last_run, "points", f"3D view ready ({message['points']} points) - building the mesh next"
+                )
         elif kind == "error":
             self._status("failed", f"{message.get('code')}: {message.get('message')}")
 

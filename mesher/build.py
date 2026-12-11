@@ -2,7 +2,7 @@
 
 Reads run/bundle/*.npz (written by worker/bundle_writer.py, V3RSEMG layout) and writes
 run/mesh/mesh.ply (vertex colours), mesh.glb, mesh.npz (what the Blender add-on loads),
-preview.png and mesh.json.
+heightmap.npz (ground and obstacles, mesher/obstacles.py), preview.png and mesh.json.
 """
 
 from __future__ import annotations
@@ -76,7 +76,20 @@ def build_mesh(run_folder: str | Path, options: MeshOptions | None = None) -> Me
     out = run / "mesh"
     out.mkdir(parents=True, exist_ok=True)
     result = _write(o3d, out, vertices, faces, colors, info, voxel, len(frames), time.perf_counter() - start)
+    try:
+        from mesher.obstacles import build_heightmap
+
+        grids = build_heightmap(vertices, run / "bundle" / "level.json", out / "heightmap.npz")
+        _note(out / "mesh.json", obstacle_fraction=float(grids["obstacle"][grids["known"]].mean()))
+    except (ImportError, ValueError, MemoryError) as exc:  # the mesh is still useful without obstacles
+        _note(out / "mesh.json", obstacles_error=str(exc))
     return result
+
+
+def _note(path: Path, **extra: object) -> None:
+    """Add fields to mesh.json."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**data, **extra}, indent=1), encoding="utf-8")
 
 
 def load_bundle(folder: Path) -> list[dict[str, np.ndarray]]:

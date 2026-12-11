@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from core import rescue_geo
 from core.debugio import RunFolder
 from core.targets import Target
 
@@ -40,13 +41,17 @@ def write_report(
     lines += ["", "## 3D windows", ""] + _window_summary(run.windows_csv())
     if mesh:
         lines += ["", "## Textured mesh", "", mesh]
-    lines += ["", f"## Rescue targets ({len(targets)})", ""]
+    lines += ["", f"## Rescue targets ({len(targets)})", "", "Distance and clock direction are from the launch point "
+              "(12 o'clock = top of the map).", ""]  # fmt: skip
+    scale = rescue_geo.run_scale(run.root, units)
     rows = [
         (
             t.target_id,
             t.category,
             t.label,
             f"{t.confidence:.2f}",
+            scale.label(rescue_geo.distance((0.0, 0.0), t.x, t.y)),
+            rescue_geo.direction((0.0, 0.0), t.x, t.y),
             f"{t.x:.2f}",
             f"{t.y:.2f}",
             f"{t.z:.2f}",
@@ -55,7 +60,8 @@ def write_report(
         )
         for t in targets
     ]
-    lines += _table(("id", "category", "label", "conf", "x", "y", "z", "sightings", "seen t (s)"), rows)
+    header = ("id", "category", "label", "conf", "distance", "direction", "x", "y", "z", "sightings", "seen t (s)")
+    lines += _table(header, rows)
     run.report_md().write_text("\n".join(lines) + "\n", encoding="utf-8")
     return run.report_md()
 

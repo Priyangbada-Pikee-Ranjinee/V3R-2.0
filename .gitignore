@@ -13,3 +13,4 @@ app_settings.json
 
 *.onnx
 *.pt
+*.safetensors

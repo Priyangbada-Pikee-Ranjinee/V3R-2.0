@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import cv2
 
-from app.map_render import MapTransform, Pin, View, nearest_pin, render
+from app.map_render import MapTransform, Overlay, Pin, View, nearest_pin, render
 from app.state import LiveRun
 
 _ZOOM_STEP = 1.25
@@ -23,11 +23,23 @@ _DRAG_START_PX = 4
 class MapView:
     """The live top-down map and its zoom/pan/selection state."""
 
-    def __init__(self, parent: tk.Misc, on_pick: Callable[[int], None]) -> None:
-        """Create the map inside parent; on_pick(target_id) is called when a pin is clicked."""
+    def __init__(
+        self,
+        parent: tk.Misc,
+        on_pick: Callable[[int], None],
+        on_point: Callable[[str, float, float], None] | None = None,
+    ) -> None:
+        """Create the map; on_pick(target_id) on a pin click; on_point(kind, x, y) for base/scale clicks.
+
+        Right-click sends on_point("base", x, y). After point_mode("scale"), the next left clicks
+        send on_point("scale", x, y) instead of selecting pins.
+        """
         self.label = tk.Label(parent, bg="#0f1419", cursor="fleur", bd=0, highlightthickness=0)
         self.label.pack(fill="both", expand=True, padx=1, pady=(0, 1))
-        self.on_pick = on_pick
+        self.on_pick, self.on_point = on_pick, on_point
+        self.overlay: Overlay | None = None
+        self.keep: Callable[[Pin], bool] | None = None  # e.g. the range filter
+        self.mode = ""
         self.view: View | None = None
         self.transform: MapTransform | None = None
         self.hidden: set[str] = set()
@@ -39,6 +51,7 @@ class MapView:
         self.label.bind("<ButtonPress-1>", self._press)
         self.label.bind("<B1-Motion>", self._motion)
         self.label.bind("<ButtonRelease-1>", self._release)
+        self.label.bind("<Button-3>", lambda e: self._point("base", e.x, e.y))
         self.label.bind("<MouseWheel>", lambda e: self.zoom_at(_ZOOM_STEP if e.delta > 0 else 1 / _ZOOM_STEP, e.x, e.y))
         self.label.bind("<Button-4>", lambda e: self.zoom_at(_ZOOM_STEP, e.x, e.y))
         self.label.bind("<Button-5>", lambda e: self.zoom_at(1 / _ZOOM_STEP, e.x, e.y))
@@ -49,7 +62,7 @@ class MapView:
 
     def pins(self, live: LiveRun) -> list[Pin]:
         """Return the pins of visible categories."""
-        return [p for p in live.pins() if p.category not in self.hidden]
+        return [p for p in live.pins() if p.category not in self.hidden and (self.keep is None or self.keep(p))]
 
     def draw(self, live: LiveRun, selected: int | None) -> None:
         """Render the map at the label's current size."""
@@ -57,7 +70,7 @@ class MapView:
         points, colors, path = live.arrays()
         self._pins = self.pins(live)
         image, self.transform = render(
-            points, colors, path, self._pins, (width, height), selected, live.units or "m", self.view
+            points, colors, path, self._pins, (width, height), selected, live.units or "m", self.view, self.overlay
         )
         ok, png = cv2.imencode(".png", image)
         if ok:
@@ -113,8 +126,19 @@ class MapView:
         self.view = View(cx - (event.x - x0) / scale, cy + (event.y - y0) / scale, zoom)
         self.mark()
 
+    def point_mode(self, mode: str) -> None:
+        """Make the next left clicks report map points ('scale', 'base') instead of picking pins."""
+        self.mode = mode
+        self.label.config(cursor="crosshair" if mode else "fleur")
+
+    def _point(self, kind: str, px: int, py: int) -> None:
+        if self.transform is not None and self.on_point is not None:
+            self.on_point(kind, *self.transform.to_world(px, py))
+
     def _release(self, event: tk.Event) -> None:
-        if not self._moved and self.transform is not None:
+        if not self._moved and self.mode:
+            self._point(self.mode, event.x, event.y)
+        elif not self._moved and self.transform is not None:
             tid = nearest_pin(self._pins, self.transform, event.x, event.y)
             if tid is not None:
                 self.on_pick(tid)

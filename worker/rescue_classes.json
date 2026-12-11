@@ -1,5 +1,5 @@
 {
-  "_comment": "Maps detector label -> rescue category. Labels not listed here are ignored. Works for COCO YOLO (person, animals, vehicles, boat) and for YOLO-World exports with the rescue vocabulary in scripts/export_detector.py (adds tree, goat, buffalo, ...).",
+  "_comment": "Maps detector label -> rescue category. Labels not listed here are ignored. Works for COCO YOLO (person, animals, vehicles, boat) and for YOLO-World exports with the rescue vocabulary in scripts/export_detector.py (adds tree, goat, buffalo, ...). The app's 'What to find' list adds its words here when it rebuilds the detector.",
   "labels": {
     "person": "human",
     "child": "human",
@@ -24,6 +24,13 @@
     "bus": "vehicle",
     "motorcycle": "vehicle",
     "bicycle": "vehicle",
-    "boat": "boat"
+    "boat": "boat",
+    "fire": "hazard",
+    "smoke": "hazard",
+    "building": "building",
+    "collapsed building": "building",
+    "debris": "hazard",
+    "flood water": "hazard",
+    "gas cylinder": "hazard"
   }
 }

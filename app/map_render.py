@@ -19,10 +19,13 @@ CATEGORY_BGR = {
     "tree": (50, 190, 25),
     "vehicle": (255, 115, 40),
     "boat": (230, 215, 0),
+    "building": (200, 190, 185),
+    "hazard": (230, 60, 200),
+    "other": (60, 230, 230),
 }
-_BACKGROUND = (25, 20, 15)
-_GRID = (52, 44, 36)
-_TEXT = (168, 152, 139)
+_BACKGROUND = (22, 11, 6)  # BGR of #060b16
+_GRID = (74, 44, 28)
+_TEXT = (198, 160, 138)
 _MARGIN = 0.08
 _NICE_STEPS = (1, 2, 5)
 
@@ -52,6 +55,18 @@ class View:
     cx: float
     cy: float
     zoom: float
+
+
+@dataclass(frozen=True)
+class Overlay:
+    """Rescue extras drawn on the map: base point, range circle, scale picks, obstacle mask."""
+
+    base: tuple[float, float] = (0.0, 0.0)
+    range_units: float = 0.0  # radius in map units; 0 = no circle
+    picks: tuple[tuple[float, float], ...] = ()
+    obstacles: NDArray[np.bool_] | None = None  # (rows, cols), row 0 = lowest y
+    obstacle_origin: tuple[float, float] = (0.0, 0.0)
+    obstacle_cell: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -90,6 +105,7 @@ def render(
     selected: int | None = None,
     units: str = "m",
     view: View | None = None,
+    overlay: Overlay | None = None,
 ) -> tuple[NDArray[np.uint8], MapTransform]:
     """Return the BGR map image and its transform."""
     width, height = size
@@ -103,15 +119,50 @@ def render(
     step = _grid(image, transform)
     if len(points):
         _splat(image, points, colors, transform)
+    if overlay is not None and overlay.obstacles is not None:
+        _obstacles(image, overlay, transform)
     if len(path) > 1:
         line = np.array([transform.to_pixel(float(c[0]), float(c[1])) for c in path], np.int32)
-        cv2.polylines(image, [line], False, (40, 120, 140), 6, cv2.LINE_AA)
-        cv2.polylines(image, [line], False, (90, 230, 255), 2, cv2.LINE_AA)
-        cv2.circle(image, tuple(line[-1]), 6, (90, 230, 255), -1, cv2.LINE_AA)
+        cv2.polylines(image, [line], False, (140, 90, 30), 6, cv2.LINE_AA)
+        cv2.polylines(image, [line], False, (248, 189, 56), 2, cv2.LINE_AA)
+        cv2.circle(image, tuple(line[-1]), 6, (248, 189, 56), -1, cv2.LINE_AA)
+    if overlay is not None:
+        _rescue_marks(image, overlay, transform)
     for pin in pins:
         _draw_pin(image, transform.to_pixel(pin.x, pin.y), pin, pin.target_id == selected)
     _scale_bar(image, transform, step, units)
     return image, transform
+
+
+def _obstacles(image: NDArray[np.uint8], overlay: Overlay, transform: MapTransform) -> None:
+    """Tint obstacle cells (buildings, walls, trees, rubble from the mesh) dark red."""
+    mask = overlay.obstacles
+    assert mask is not None
+    rows, cols = np.nonzero(mask)
+    if not len(rows):
+        return
+    tint = image.copy()
+    cell = overlay.obstacle_cell
+    for row, col in zip(rows, cols, strict=True):
+        x0, y0 = overlay.obstacle_origin[0] + col * cell, overlay.obstacle_origin[1] + row * cell
+        p0, p1 = transform.to_pixel(x0, y0 + cell), transform.to_pixel(x0 + cell, y0)
+        cv2.rectangle(tint, p0, p1, (40, 40, 150), -1)
+    cv2.addWeighted(tint, 0.45, image, 0.55, 0, dst=image)
+
+
+def _rescue_marks(image: NDArray[np.uint8], overlay: Overlay, transform: MapTransform) -> None:
+    """Draw the rescue base (white cross), the range circle and the scale picks."""
+    base = transform.to_pixel(*overlay.base)
+    if overlay.range_units > 0:
+        radius = int(round(overlay.range_units * transform.scale))
+        cv2.circle(image, base, radius, (255, 255, 255), 2, cv2.LINE_AA)
+    cv2.drawMarker(image, base, (255, 255, 255), cv2.MARKER_TILTED_CROSS, 18, 3, cv2.LINE_AA)
+    cv2.putText(image, "BASE", (base[0] + 10, base[1] + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+    pixels = [transform.to_pixel(*p) for p in overlay.picks]
+    for pixel in pixels:
+        cv2.circle(image, pixel, 6, (0, 255, 255), 2, cv2.LINE_AA)
+    if len(pixels) == 2:
+        cv2.line(image, pixels[0], pixels[1], (0, 255, 255), 2, cv2.LINE_AA)
 
 
 def _splat(image: NDArray[np.uint8], points: NDArray, colors: NDArray, transform: MapTransform) -> None:

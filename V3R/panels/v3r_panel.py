@@ -7,6 +7,9 @@ _CATEGORY_ICONS = {
     "tree": "OUTLINER_OB_FORCE_FIELD",
     "vehicle": "AUTO",
     "boat": "MOD_OCEAN",
+    "building": "HOME",
+    "hazard": "ERROR",
+    "other": "QUESTION",
 }
 _STREAM_ICONS = {"UNKNOWN": "QUESTION", "CHECKING": "TIME", "OK": "CHECKMARK", "FAILED": "CANCEL"}
 
@@ -72,7 +75,8 @@ class V3R_PT_MainPanel(Panel):
         if settings.mesh_faces:
             row = box.row(align=True)
             row.prop(settings, "show_mesh", text=f"Mesh ({settings.mesh_faces} faces)", icon="MESH_DATA", toggle=True)
-            row.prop(settings, "show_points", text="Points", icon="POINTCLOUD_DATA", toggle=True)
+            points = f"Points ({settings.dense_points // 1000}k dense)" if settings.dense_points else "Points"
+            row.prop(settings, "show_points", text=points, icon="POINTCLOUD_DATA", toggle=True)
         box.operator("v3r.load_run", icon="IMPORT")
         row = box.row(align=True)
         row.operator("v3r.open_run_folder", icon="FILE_FOLDER")
@@ -87,7 +91,10 @@ class V3R_PT_MainPanel(Panel):
         if 0 <= settings.target_index < len(settings.targets):
             item = settings.targets[settings.target_index]
             x, y, z = item.position
-            body.label(text=f"{item.label}: ({x:.1f}, {y:.1f}, {z:.1f}) {settings.units}, last seen {item.last_seen_s:.1f} s")
+            from ..services import rescue_area
+
+            body.label(text=f"{item.label}: {rescue_area.distance_text(settings, item.position)} from base")
+            body.label(text=f"height {z:.1f} {settings.units}, last seen {item.last_seen_s:.0f} s")
             row = body.row(align=True)
             row.operator("v3r.focus_target", text="Focus", icon="VIEWZOOM").target_id = item.target_id
             row.operator("v3r.open_snapshot", text="Snapshot", icon="IMAGE_DATA")
@@ -97,6 +104,13 @@ class V3R_PT_MainPanel(Panel):
         header.label(text="Rescue Tools", icon="TRACKING")
         if not body:
             return
+        row = body.row(align=True)
+        row.operator("v3r.set_base", icon="PIVOT_CURSOR")
+        row.prop(settings, "range_m", text="Range (m)")
+        if settings.range_summary:
+            body.label(text=settings.range_summary, icon="INFO")
+        if settings.scale_source == "none":
+            body.label(text="No metres yet: enter the drone height, or use Scale in the V3R app", icon="INFO")
         row = body.row(align=True)
         row.operator("v3r.plan_route", text="Plan Route (people)", icon="CURVE_PATH").include_animals = False
         row.operator("v3r.plan_route", text="+ Animals").include_animals = True

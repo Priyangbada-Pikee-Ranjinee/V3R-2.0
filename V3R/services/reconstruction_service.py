@@ -122,6 +122,8 @@ def _apply_line(settings, line):
     kind = message.get("type")
     if kind == "pipeline_status":
         settings.state, settings.status_text, settings.units = message["state"], message["text"], message["units"]
+        if message["units"] == "m":
+            settings.scale_source, settings.metres_per_unit = "flight height", 1.0
         settings.frames_read, settings.keyframes = message["frames_read"], message["keyframes"]
         settings.windows_done, settings.windows_rejected = message["windows_done"], message["windows_rejected"]
         settings.target_count = message["targets"]
@@ -132,6 +134,8 @@ def _apply_line(settings, line):
         upsert_target_item(settings, message)
     elif kind == "mesh":
         apply_mesh_file(settings, os.path.join(os.path.dirname(message["file"]), "mesh.npz"))
+    elif kind == "showcase":
+        apply_dense_file(settings, message["scene"])
     elif kind == "error":
         _set_status(settings, "failed", f"{message['code']}: {message['message']}")
 
@@ -143,6 +147,14 @@ def apply_mesh_file(settings, path):
     settings.mesh_faces = scene_applier.apply_mesh(path)
     settings.show_mesh, settings.show_points = True, False
     return True
+
+
+def apply_dense_file(settings, path):
+    """Load the dense Solv3R scene (if it exists) with points half as big as the window clouds."""
+    if not os.path.isfile(path):
+        return 0
+    settings.dense_points = scene_applier.apply_dense(path, settings.point_size * 0.5)
+    return settings.dense_points
 
 
 def apply_cloud_message(settings, message):

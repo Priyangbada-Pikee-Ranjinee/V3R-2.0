@@ -30,6 +30,13 @@ def _layers_changed(self, context):
     scene_applier.show_layers(self.show_points, self.show_mesh)
 
 
+def _range_changed(self, context):
+    from ..services import rescue_area
+
+    outside = rescue_area.apply_range(self)
+    self.range_summary = f"{outside} targets outside {self.range_m:.0f} m" if self.range_m > 0 else ""
+
+
 def _stream_link_changed(self, context):
     from ..services import stream_probe
 
@@ -124,6 +131,16 @@ class V3RSettings(PropertyGroup):
     show_points: BoolProperty(name="Points", description="Show the point cloud", default=True, update=_layers_changed)
     show_mesh: BoolProperty(name="Mesh", description="Show the textured mesh", default=True, update=_layers_changed)
     mesh_faces: IntProperty(name="Mesh Faces", default=0)
+    dense_points: IntProperty(name="Dense Points", default=0)
+    base_x: FloatProperty(name="Base X", default=0.0)
+    base_y: FloatProperty(name="Base Y", default=0.0)
+    range_m: FloatProperty(
+        name="Range", description="Show only targets within this many metres of the base (0 = all)",
+        default=0.0, min=0.0, soft_max=2000.0, step=500, update=_range_changed,
+    )
+    range_summary: StringProperty(name="Range Summary", default="")
+    metres_per_unit: FloatProperty(name="Metres per Unit", default=1.0, min=1e-9)
+    scale_source: StringProperty(name="Scale Source", default="none")
     show_flood: BoolProperty(name="Show Flood Level", default=False, update=_flood_changed)
     flood_level: FloatProperty(
         name="Water Level", default=0.5, soft_min=-5.0, soft_max=20.0, step=10, update=_flood_changed

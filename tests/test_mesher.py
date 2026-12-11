@@ -110,3 +110,16 @@ def test_voxel_grows_on_long_flights_and_errors_are_clear(tmp_path: Path) -> Non
     (empty / "bundle").mkdir(parents=True)
     with pytest.raises(MeshError, match="at least 2 bundle frames"):
         build_mesh(empty)
+
+
+def test_heightmap_marks_the_box_as_an_obstacle_and_the_ground_as_free(tmp_path: Path) -> None:
+    """The 1 m box (2 units after the level scale, flight height 20) stands out; open ground stays free."""
+    run = _bundle(tmp_path)
+    build_mesh(run, MeshOptions(voxel_ratio=0.01, face_budget=50_000, conf_quantile=0.0))
+    with np.load(run / "mesh" / "heightmap.npz") as grid:
+        origin, cell, obstacle = grid["origin"], float(grid["cell"]), grid["obstacle"]
+        row, col = (np.array([0.0, 0.0]) + (5.0, 0.0) - origin)[::-1] / cell  # box centre (5, 0) in the level frame
+        assert obstacle[int(row), int(col)]
+        far_row, far_col = (np.array([5.0, 0.0]) + (6.0, 0.0) - origin)[::-1] / cell  # 6 units right: ground
+        assert not obstacle[int(far_row), int(far_col)]
+        assert 0.0 < obstacle.mean() < 0.3

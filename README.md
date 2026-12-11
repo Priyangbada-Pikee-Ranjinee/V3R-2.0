@@ -4,7 +4,7 @@ V3R turns drone video into a **textured 3D map** and marks every **human, animal
 
 ![Synthetic test flight: map, flight path and rescue pins](docs/img/synthetic_run_preview.jpg)
 
-**New in 2.0:** Solv3R 3D engine · textured mesh after every run, with the rescue pins on it · Mesh/Points switch in Blender · per-frame RGB-D bundle (V3RSEMG format) for benchmarks.
+**New in 2.0:** Solv3R 3D engine · **Solv3R-style 3D output**: dense photo-real point scene, Solv3R's browser viewer and a fly-around film with the rescue pins · luminous-blue app with a 3D VIEW tab · textured mesh after every run, with the rescue pins on it · **What to find** list (add any object word, no training) with a sensitivity slider · **distance and direction** of every target from the rescue base · **range** filter · **two-point scale** to real metres · **obstacles** (buildings, walls, trees, rubble) from the mesh, and rescue routes that go around them · per-frame RGB-D bundle (V3RSEMG format) for benchmarks.
 
 ## How it works
 
@@ -13,7 +13,9 @@ V3R turns drone video into a **textured 3D map** and marks every **human, animal
 3. **3D:** [Solv3R](https://github.com/ubc-vision/solv3r) streams the frames and returns cameras, depth and 3D points in one shared frame ([Déjà View](https://research.nvidia.com/labs/dvl/projects/dvlt/) is still selectable).
 4. **Targets:** each detection is placed in 3D from the depth inside its box, and repeated sightings merge into one target.
 5. **Mesh:** after the run, TSDF fusion, QEM decimation and colours from the full-resolution frames give a coloured mesh in the same frame as the pins.
-6. **View:** a desktop app shows the live map and the target list. Blender shows the mesh, the pins, a rescue route and a flood level.
+6. **Obstacles:** the mesh becomes a height map; anything standing above the ground (roofs, walls, trees, rubble) is an obstacle, the rest is walkable ground.
+7. **Solv3R showcase:** the depth maps also become a dense point scene (`solv3r/scene.ply`), Solv3R's own browser viewer (`solv3r/viewer.html`, plays the flight frame by frame) and, on request, a fly-around film with the pins (`solv3r/film.mp4`).
+8. **Rescue view:** the app shows the live map, each target's distance and clock direction from the rescue base, a range circle, and obstacles in red. Blender shows the mesh, the pins, the range ring, a route around obstacles and a flood level.
 
 ## Quick start (Windows)
 

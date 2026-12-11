@@ -11,7 +11,7 @@ import re
 from bpy.props import StringProperty
 from bpy.types import Operator
 
-from ..services import reconstruction_service, scene_applier
+from ..services import reconstruction_service, rescue_area, scene_applier
 
 _UNITS = re.compile(r"Units: \*\*(\w+)\*\*")
 _TARGET_FLOATS = ("confidence", "x", "y", "z", "extent", "first_t_s", "last_t_s")
@@ -50,11 +50,17 @@ class V3R_OT_LoadRun(Operator):
         for message in targets:
             scene_applier.apply_target(message, settings.marker_size)
             reconstruction_service.upsert_target_item(settings, message)
+        settings.dense_points = 0
+        reconstruction_service.apply_dense_file(settings, os.path.join(folder, "solv3r", "scene.npz"))
         meshed = reconstruction_service.apply_mesh_file(settings, os.path.join(folder, "mesh", "mesh.npz"))
         settings.run_folder = folder
         settings.units = _read_units(os.path.join(folder, "report.md"))
+        settings.base_x = settings.base_y = 0.0
+        rescue_area.load_scale(settings, folder)
+        rescue_area.apply_range(settings)
         settings.state, settings.target_count = "loaded", len(targets)
         mesh_note = f", a mesh of {settings.mesh_faces} faces" if meshed else ""
+        mesh_note += f", {settings.dense_points} dense Solv3R points" if settings.dense_points else ""
         settings.status_text = f"loaded {len(clouds)} map chunks{mesh_note} and {len(targets)} targets"
         return {"FINISHED"}
 

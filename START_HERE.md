@@ -36,13 +36,32 @@ If it says *Python 3.11 not found* or *Git not found*, install that one and doub
 
 **Already set up before December 2026?** Double-click `UPDATE_SOLV3R.bat` once to add Solv3R.
 
+## B2. Rescue tools in the app (new in 2.0)
+
+1. **What to find (…)** (under the drone height): tick the objects to look for, or type your own
+   word (e.g. *stretcher*, *water tank*) and pick its group, then **Save + rebuild detector**
+   (1–2 minutes, no training). The **Sensitivity** slider: left finds more, right is surer.
+2. **Real metres:** type the drone height before START, **or** after a run click **Scale** above the
+   map, click two points whose real distance you know (e.g. both sides of a 4 m lane) and type it.
+3. **Rescue base:** right-click the map where the team stands (or click **Base**, then the map).
+   The table then shows each target's **DIST** and **DIR** (clock direction; 12 o'clock = top of
+   the map, not true north) and **WHERE** (ground, or raised = on a roof/wall/tree).
+4. **Range:** type metres next to *Range*: a white circle shows the area; targets outside go grey.
+5. **Distance between two targets:** Ctrl+click two rows in the table.
+6. After the mesh is built, **obstacles** (buildings, walls, rubble) are tinted red on the map.
+7. **3D VIEW** tab: the dense Solv3R scene of the run. Drag to turn, Shift+drag to move, wheel to
+   zoom. **Open 3D viewer (browser)** opens Solv3R's own viewer (needs internet the first time),
+   **Make 3D film** renders a fly-around video with the pins (a few minutes on a laptop).
+
 ## C. See it in 3D (Blender)
 
 1. In the V3R app click **Open in Blender (3D)**.
 2. The first time it asks where Blender is: choose
    `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`.
 3. Blender opens with the coloured 3D mesh (or the point map), the drone path and the pins.
-   In the V3R tab, **Mesh / Points** switch between the two. Rotate with the **middle mouse
+   In the V3R tab, **Mesh / Points** switch between the two. Under **Rescue Tools**:
+   **Set Base at 3D Cursor** (Shift+right-click places the cursor), **Range (m)** draws a ring
+   and hides pins outside it, and **Plan Route** now walks around obstacles. Rotate with the **middle mouse
    button**, zoom with the **wheel**, press **N** → **V3R** tab for the target list
    (**Focus** jumps to a target, **Snapshot** shows its photo).
 
@@ -59,6 +78,7 @@ Click **Open results folder** in the app. The main files:
 | `targets\*.jpg` | a photo of every detection |
 | `detect\*.jpg` | video frames with boxes around what was found |
 | `mesh\mesh.ply` | the textured 3D mesh (Blender, MeshLab, CloudCompare); `preview.png` = top view |
+| `solv3r\viewer.html`, `scene.ply`, `film.mp4` | the Solv3R-style 3D scene: browser viewer, dense points, film |
 | `bundle\*.npz` | every frame's colour + depth + camera (V3RSEMG format, for the benchmarks) |
 
 ## E. If something goes wrong

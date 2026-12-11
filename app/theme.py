@@ -1,4 +1,4 @@
-"""Dark "mission control" look for the V3R app: colours, ttk styles and a few custom widgets.
+"""V3R 2.0 look: deep-navy surfaces with a luminous-blue accent, ttk styles and a few custom widgets.
 
 Pure Tk/ttk (no extra packages), so it runs on any Python with tkinter.
 """
@@ -11,18 +11,32 @@ from collections.abc import Callable
 from tkinter import ttk
 from typing import Any
 
-BG = "#0f1419"
-PANEL = "#171e26"
-CARD = "#1d2631"
-LINE = "#2a3644"
-TEXT = "#e6edf3"
-MUTED = "#8b98a8"
-ACCENT = "#ff5a36"
-GOOD = "#2ecc71"
-BAD = "#ff4d4f"
-WARN = "#f5a623"
-INFO = "#3fa7ff"
-CATEGORY_HEX = {"human": "#ff3b30", "animal": "#ffa500", "tree": "#34c759", "vehicle": "#3a8dff", "boat": "#19d3da"}
+BG = "#060b16"
+PANEL = "#0a1222"
+CARD = "#0e1930"
+LINE = "#1c2c4a"
+RAISED = "#15243f"  # neutral buttons
+RAISED_HOVER = "#1e335a"
+TEXT = "#e8f0ff"
+MUTED = "#8aa0c6"
+ACCENT = "#3b82f6"  # luminous blue
+ACCENT_HOVER = "#60a5fa"
+ACCENT_DEEP = "#1d4ed8"
+GLOW = "#38bdf8"
+GOOD = "#22c55e"
+BAD = "#ef4444"
+WARN = "#f59e0b"
+INFO = "#38bdf8"
+CATEGORY_HEX = {
+    "human": "#ff3b30",
+    "animal": "#ffa500",
+    "tree": "#34c759",
+    "vehicle": "#3a8dff",
+    "boat": "#19d3da",
+    "building": "#b9bec8",
+    "hazard": "#c83ce6",
+    "other": "#e6e63c",
+}
 STATE_COLOURS = {
     "idle": MUTED,
     "starting": INFO,
@@ -35,7 +49,7 @@ STATE_COLOURS = {
     "failed": BAD,
 }
 FONT = "Segoe UI"
-_FONT_CHOICES = ("Segoe UI", "Inter", "Roboto", "DejaVu Sans", "Helvetica", "Arial")
+_FONT_CHOICES = ("Segoe UI Variable Text", "Segoe UI", "Inter", "Roboto", "DejaVu Sans", "Helvetica", "Arial")
 
 
 def apply(root: tk.Tk) -> None:
@@ -63,7 +77,7 @@ def apply(root: tk.Tk) -> None:
         "Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=28, borderwidth=0, font=(FONT, 10)
     )
     style.configure("Treeview.Heading", background=PANEL, foreground=MUTED, relief="flat", font=(FONT, 9, "bold"))
-    style.map("Treeview", background=[("selected", "#2b3b52")], foreground=[("selected", "#ffffff")])
+    style.map("Treeview", background=[("selected", ACCENT_DEEP)], foreground=[("selected", "#ffffff")])
     style.map("Treeview.Heading", background=[("active", CARD)])
     style.configure("TNotebook", background=CARD, borderwidth=0, tabmargins=(8, 6, 8, 0))
     style.configure(
@@ -92,6 +106,7 @@ def card(parent: tk.Misc, step: str, title: str) -> tk.Frame:
     """Return a rounded-looking card with a numbered header; pack children into the returned body."""
     outer = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=LINE)
     outer.pack(fill="x", pady=(0, 8))
+    tk.Frame(outer, bg=ACCENT, height=2).pack(fill="x")  # luminous top edge
     head = tk.Frame(outer, bg=CARD)
     head.pack(fill="x", padx=12, pady=(8, 3))
     if step:
@@ -185,8 +200,9 @@ class StatTile(tk.Frame):
 
     def __init__(self, parent: tk.Misc, caption: str, colour: str = TEXT) -> None:
         """Create the tile showing 0."""
-        super().__init__(parent, bg=CARD, highlightthickness=1, highlightbackground=LINE, padx=12, pady=8)
-        self.value = label(self, "0", 20, colour, True, bg=CARD)
+        super().__init__(parent, bg=CARD, highlightthickness=1, highlightbackground=LINE, padx=12, pady=7)
+        tk.Frame(self, bg=colour if colour != TEXT else ACCENT, height=2, width=26).pack(anchor="w", pady=(0, 4))
+        self.value = label(self, "0", 18, colour, True, bg=CARD)
         self.value.pack(anchor="w")
         label(self, caption.upper(), 8, MUTED, True, bg=CARD).pack(anchor="w")
 

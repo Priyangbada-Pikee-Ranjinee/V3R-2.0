@@ -25,6 +25,9 @@ CATEGORY_COLORS = {
     "tree": (0.1, 0.75, 0.2, 1.0),
     "vehicle": (0.15, 0.45, 1.0, 1.0),
     "boat": (0.0, 0.85, 0.9, 1.0),
+    "building": (0.75, 0.76, 0.8, 1.0),
+    "hazard": (0.8, 0.2, 0.9, 1.0),
+    "other": (0.9, 0.9, 0.2, 1.0),
 }
 FALLBACK_COLOR = (0.8, 0.8, 0.8, 1.0)
 
@@ -38,19 +41,21 @@ def collection(name, parent=None):
     return found
 
 
-def apply_cloud(scene, window, path, point_size):
+def apply_cloud(scene, window, path, point_size, name=None, extend_path=True):
     """Create the point-cloud object of one window, extend the flight path; return the flight height (0 if unknown)."""
     with np.load(path) as data:
         points = data["points"].astype(np.float32)
         colors = data["colors"].astype(np.float32) / 255.0
         cameras = data["cameras"].astype(np.float32)
-    name = f"V3R_cloud_{window:04d}"
+    name = name or f"V3R_cloud_{window:04d}"
     mesh = bpy.data.meshes.get(name) or bpy.data.meshes.new(name)
     mesh.clear_geometry()
     mesh.vertices.add(len(points))
     mesh.vertices.foreach_set("co", points.ravel())
     rgba = np.concatenate((colors, np.ones((len(colors), 1), np.float32)), axis=1)
-    attribute = mesh.color_attributes.get(COLOR_ATTRIBUTE) or mesh.color_attributes.new(COLOR_ATTRIBUTE, "FLOAT_COLOR", "POINT")
+    attribute = mesh.color_attributes.get(COLOR_ATTRIBUTE) or mesh.color_attributes.new(
+        COLOR_ATTRIBUTE, "FLOAT_COLOR", "POINT"
+    )
     attribute.data.foreach_set("color", rgba.ravel())
     mesh.update()
     obj = bpy.data.objects.get(name) or bpy.data.objects.new(name, mesh)
@@ -59,8 +64,21 @@ def apply_cloud(scene, window, path, point_size):
     if obj.modifiers.get(POINTS_GROUP) is None:
         modifier = obj.modifiers.new(POINTS_GROUP, "NODES")
         modifier.node_group = points_group(point_size)
-    _extend_path(cameras)
+    if extend_path:
+        _extend_path(cameras)
     return float(np.median(cameras[:, 2])) if len(cameras) else 0.0
+
+
+DENSE_NAME = "V3R_cloud_dense"
+
+
+def apply_dense(path, point_size):
+    """Load the dense Solv3R scene (run/solv3r/scene.npz) and show it instead of the per-window clouds."""
+    apply_cloud(bpy.context.scene, 0, path, point_size, name=DENSE_NAME, extend_path=False)
+    for obj in bpy.data.objects:
+        if obj.name.startswith("V3R_cloud_"):
+            obj.hide_viewport = obj.hide_render = obj.name != DENSE_NAME
+    return len(bpy.data.objects[DENSE_NAME].data.vertices)
 
 
 def points_group(point_size):
@@ -102,7 +120,11 @@ def point_material():
         material.use_nodes = True
     nodes, links = material.node_tree.nodes, material.node_tree.links
     nodes.clear()
-    attribute, emission, output = nodes.new("ShaderNodeAttribute"), nodes.new("ShaderNodeEmission"), nodes.new("ShaderNodeOutputMaterial")
+    attribute, emission, output = (
+        nodes.new("ShaderNodeAttribute"),
+        nodes.new("ShaderNodeEmission"),
+        nodes.new("ShaderNodeOutputMaterial"),
+    )
     attribute.attribute_name = COLOR_ATTRIBUTE
     links.new(attribute.outputs["Color"], emission.inputs["Color"])
     links.new(emission.outputs["Emission"], output.inputs["Surface"])

@@ -169,6 +169,10 @@ def test_run_with_a_textured_mesh_shows_the_mesh_instead_of_points(addon, tmp_pa
     quads += [(r * 21 + c + 1, (r + 1) * 21 + c + 1, (r + 1) * 21 + c) for r in range(10) for c in range(20)]
     colors = np.tile(np.array([[200, 30, 30]], np.uint8), (len(vertices), 1))
     np.savez(run / "mesh" / "mesh.npz", vertices=vertices, faces=np.array(quads, np.int32), colors=colors)
+    (run / "solv3r").mkdir(exist_ok=True)
+    dense = np.random.default_rng(0).uniform(-10, 60, (5000, 3)).astype(np.float32)
+    np.savez(run / "solv3r" / "scene.npz", points=dense, colors=np.full((5000, 3), 90, np.uint8),
+             cameras=np.zeros((2, 3), np.float32))  # fmt: skip
     sys.argv = ["blender", "--", str(run), str(REPO)]
     runpy.run_path(str(REPO / "app" / "blender_open_run.py"), run_name="__main__")
     settings = bpy.context.scene.v3r_settings
@@ -181,3 +185,41 @@ def test_run_with_a_textured_mesh_shows_the_mesh_instead_of_points(addon, tmp_pa
     settings.show_points = True
     assert not bpy.data.collections["V3R Point Cloud"].hide_viewport
     assert len(settings.targets) == 4  # pins load on top of the mesh as before
+    assert settings.dense_points == 5000 and "5000 dense" in settings.status_text
+    assert not bpy.data.objects["V3R_cloud_dense"].hide_viewport and bpy.data.objects["V3R_cloud_0000"].hide_viewport
+
+
+def test_base_range_and_route_around_an_obstacle(addon, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """Range hides far pins; with a wall in the obstacle grid the route walks around it (longer than straight)."""
+    import runpy
+
+    import numpy as np
+
+    from tests.test_worker_e2e import _SETTINGS, _finish, _start
+
+    _finish(_start(tmp_path, Scene(), [], _SETTINGS))
+    run = tmp_path / "runs" / "run_test"
+    (run / "mesh").mkdir(exist_ok=True)
+    obstacle = np.zeros((60, 100), bool)  # 1 m cells from (-20, -30)
+    obstacle[0:45, 26] = True  # a wall at x = 6.5 m from y = -30 to +15
+    grid = {"origin": np.array([-20.0, -30.0]), "cell": np.array(1.0), "ground": np.zeros((60, 100), np.float32),
+            "obstacle": obstacle, "known": np.ones((60, 100), bool)}  # fmt: skip
+    np.savez(run / "mesh" / "heightmap.npz", **grid)  # type: ignore[arg-type]
+    sys.argv = ["blender", "--", str(run), str(REPO)]
+    runpy.run_path(str(REPO / "app" / "blender_open_run.py"), run_name="__main__")
+    settings = bpy.context.scene.v3r_settings
+    assert settings.scale_source == "flight height"
+    assert bpy.ops.v3r.plan_route(include_animals=False) == {"FINISHED"}
+    assert "around obstacles" in settings.route_summary
+    route = np.array([tuple(p.co)[:2] for p in bpy.data.objects["V3R_rescue_route"].data.splines[0].points])
+    assert route[:, 1].max() > 14.0  # went over the top end of the wall
+    settings.range_m = 20.0
+    assert settings.range_summary == "3 targets outside 20 m"
+    hidden = [o.name for o in bpy.data.objects if o.name.startswith("V3R_target_") and o.hide_viewport]
+    assert len(hidden) == 3 and not bpy.data.objects["V3R_range_ring"].hide_viewport
+    bpy.context.scene.cursor.location = (12.0, 0.0, 0.0)
+    assert bpy.ops.v3r.set_base() == {"FINISHED"}
+    assert (settings.base_x, settings.base_y) == (12.0, 0.0)
+    from V3R.services import rescue_area
+
+    assert rescue_area.distance_text(settings, (12.0, 10.0, 0.0)) == "10.0 m, 12 o'clock"

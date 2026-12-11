@@ -1,14 +1,16 @@
 """Rescue planning tools in Blender: a nearest-first route to the targets and a flood-level surface.
 
-The route starts at the map origin (ground under the drone's first position) and visits the chosen
-targets nearest-first, labelling each stop with its leg distance. The flood surface is a
-translucent plane at a chosen height; targets below it are counted. Main thread only.
+The route starts at the rescue base (default: ground under the drone's first position) and visits
+the chosen targets nearest-first, labelling each stop with its leg distance. When the run has an
+obstacle grid (mesh/heightmap.npz) each leg walks around buildings, walls and rubble (A*);
+otherwise legs are straight. The flood surface is a translucent plane at a chosen height;
+targets below it are counted. Main thread only.
 """
 
 import bpy
 import numpy as np
 
-from . import scene_applier
+from . import rescue_area, scene_applier
 
 ROUTE_NAME = "V3R_rescue_route"
 FLOOD_NAME = "V3R_flood_level"
@@ -16,25 +18,38 @@ LABEL_PREFIX = "V3R_route_label_"
 
 
 def plan_route(settings, categories):
-    """Draw the route through every target in categories; return (stops, total distance)."""
+    """Draw the route through every target in categories; return (stops, total distance, walked around)."""
     remove_route()
     remaining = [t for t in settings.targets if t.category in categories]
     if not remaining:
-        return 0, 0.0
-    order, here, total = [], np.zeros(3), 0.0
+        return 0, 0.0, False
+    grid = rescue_area.heightmap(settings.run_folder)
+    base = np.array([settings.base_x, settings.base_y, 0.0])
+    order, here, total, line, walked = [], base, 0.0, [base], False
     while remaining:
         nearest = min(remaining, key=lambda t: np.linalg.norm(np.array(t.position) - here))
-        leg = float(np.linalg.norm(np.array(nearest.position) - here))
+        goal = np.array(nearest.position)
+        path = rescue_area.walk(grid, here, goal) if grid is not None else None
+        points, leg = path if path is not None else ([here, goal], float(np.linalg.norm(goal - here)))
+        walked = walked or path is not None
         total += leg
-        order.append((nearest, leg, total))
-        here = np.array(nearest.position)
+        line += points[1:]
+        order.append((nearest, leg))
+        here = goal
         remaining.remove(nearest)
-    _draw_route([np.zeros(3)] + [np.array(t.position) for t, _, _ in order], settings.marker_size)
-    for stop, (target, leg, _) in enumerate(order, start=1):
-        _label(f"{LABEL_PREFIX}{stop:03d}", f"{stop}. {target.name}  +{leg:.1f} {settings.units or ''}".strip(),
+    _draw_route(line, settings.marker_size)
+    for stop, (target, leg) in enumerate(order, start=1):
+        _label(f"{LABEL_PREFIX}{stop:03d}", f"{stop}. {target.name}  +{_length(settings, leg)}",
                np.array(target.position), settings.marker_size)  # fmt: skip
-    _label(f"{LABEL_PREFIX}000", "START", np.zeros(3), settings.marker_size)
-    return len(order), total
+    _label(f"{LABEL_PREFIX}000", "BASE", base, settings.marker_size)
+    return len(order), total, walked
+
+
+def _length(settings, units):
+    """Return a route length as text (metres when the scale is known)."""
+    if settings.scale_source == "none":
+        return f"{units:.1f} units"
+    return f"{units * settings.metres_per_unit:.1f} m"
 
 
 def remove_route():

@@ -319,3 +319,37 @@ applies `level.json`, so the mesh lies under the rescue pins. Outputs: `mesh/mes
 assuming a centred principal point. The projection is vectorised over faces. The voxel is a
 ratio of the median depth, enlarged on long flights to cap the TSDF at ~4 M ground cells.
 Note for V3RSEMG: `StreamTex.update` treats `extrinsic` (camera-to-world) as world-to-camera.
+
+## D-019 Rescue area: base, clock directions, range, two-point scale, obstacles
+
+**Decision:** distances are measured on the ground plane from a **rescue base** (default: launch
+point; right-click the app map or "Set Base at 3D Cursor" in Blender). Directions are given on a
+**clock face relative to the map** (12 o'clock = top of the drone's first image) because there is
+no compass/GPS data and N/E/S/W would be wrong. Metres come from the flight height or, after the
+run, from **two clicked points of known distance** (`run/scale.json`; Blender sets the scene unit
+scale from it so the Measure tool reads metres). A **range** in metres filters pins and table rows
+(only when metres are known). **WHERE** is "raised" when a target is >5 % of the flight height
+(at least 1.5 m) above the ground plane (roof, wall, tree), else "ground".
+
+**Obstacles:** the mesher rasterises the levelled mesh into a height grid (≤400 cells a side),
+estimates bare ground with a grey opening wider than a house (0.4 × flight height), and marks
+cells higher than the same raised threshold as obstacles (`mesh/heightmap.npz`). Blender routes
+leg by leg with 8-connected A* over free cells (start/goal cells always allowed, so a person on a
+roof is still reachable); without a grid the legs are straight.
+
+**What to find:** YOLO-World is open-vocabulary, so the app's list (`models/objects.json`) is
+baked into `models/yolo_rescue.onnx` by `scripts/export_detector.py` in `.venv-export`, and the
+words are merged into `worker/rescue_classes.json` with their group. New groups: building,
+hazard, other (pin colours in app, map and Blender). Sensitivity = `detector_conf`.
+
+## D-020 Solv3R-style showcase output
+
+**Decision:** the "final look" (dense photo-real points on a dark background, glowing cameras,
+the solve played frame by frame, fly-around films) is produced with Solv3R's own code instead of
+re-implementing or re-training anything: `solv3r.viewer.pack.stream_export` (dense filtered
+points) and `save_stream_viewer` (the project-page viewer, one HTML file; three.js loads from
+jsDelivr when it is opened) run on the run's bundle moved into the level frame, and the film
+uses Solv3R's renderer copied into `showcase/render.py` (Apache-2.0, attribution in the file)
+with V3R's rescue pins drawn on top. It runs as `python -m showcase` in its own process after the
+mesh (torch stays out of the worker); the film is on request because it takes minutes on a CPU.
+The app's 3D VIEW tab uses a small NumPy renderer in the same style (no torch in the app).

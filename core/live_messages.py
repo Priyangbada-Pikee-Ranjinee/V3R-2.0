@@ -78,6 +78,16 @@ class MeshMessage(Message):
     units: str
 
 
+@dataclass(frozen=True)
+class ShowcaseMessage(Message):
+    """The run's dense Solv3R scene (scene.npz) and browser viewer (viewer.html) are ready."""
+
+    message_type: ClassVar[str] = "showcase"
+    scene: str
+    viewer: str
+    points: int
+
+
 _ALL_TYPES: tuple[type[Message], ...] = (
     StatusMessage,
     OriginMessage,
@@ -89,6 +99,7 @@ _ALL_TYPES: tuple[type[Message], ...] = (
     CloudMessage,
     TargetUpsertMessage,
     MeshMessage,
+    ShowcaseMessage,
 )
 
 

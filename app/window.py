@@ -477,7 +477,11 @@ class V3RApp:
         done: list[subprocess.CompletedProcess[str]] = []
 
         def work() -> None:
-            done.append(subprocess.run(command, cwd=REPO, capture_output=True, text=True, creationflags=_NO_WINDOW))
+            mesh = subprocess.run(command, cwd=REPO, capture_output=True, text=True, creationflags=_NO_WINDOW)
+            if mesh.returncode == 0:  # then the dense Solv3R scene + browser viewer
+                scene = [self.runner.python, "-m", "showcase", str(folder)]
+                subprocess.run(scene, cwd=REPO, capture_output=True, text=True, creationflags=_NO_WINDOW)
+            done.append(mesh)
 
         def check() -> None:
             if not done:
@@ -487,6 +491,7 @@ class V3RApp:
             if result.returncode == 0:
                 if self.rescue.run_folder == folder and self.rescue.load_obstacles():
                     self.map.mark()
+                self.scene.load(folder)
                 self._status("done", f"Mesh ready in {folder.name}\\mesh - press Open in Blender")
             else:
                 self._status("failed", "Mesh failed: " + (result.stdout or result.stderr).strip()[-200:])

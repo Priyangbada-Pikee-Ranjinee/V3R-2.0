@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     except MeshError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return 2
-    print(json.dumps({"ok": True, **asdict(result)}, indent=1))
+    print(json.dumps({"ok": True, **asdict(result)}))
     return 0
 
 

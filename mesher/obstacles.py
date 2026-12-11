@@ -24,7 +24,7 @@ _RAISED_MIN_M = 1.5
 
 def build_heightmap(vertices: NDArray[np.float64], level_json: Path, out: Path) -> dict[str, np.ndarray]:
     """Rasterise the level-frame vertices into height / ground / obstacle grids and save them."""
-    from scipy import ndimage
+    import cv2
 
     flight, units = _flight(level_json, vertices)
     lo, hi = vertices[:, :2].min(axis=0), vertices[:, :2].max(axis=0)
@@ -37,11 +37,11 @@ def build_heightmap(vertices: NDArray[np.float64], level_json: Path, out: Path) 
     known = np.isfinite(height)
     if not known.any():
         raise ValueError("no vertices to rasterise")
-    nearest = ndimage.distance_transform_edt(~known, return_distances=False, return_indices=True)
-    filled = height[tuple(nearest)]
-    window = max(3, int(round(_GROUND_WINDOW_FRACTION * flight / cell)) | 1)
-    ground = ndimage.grey_opening(filled, size=(window, window))
-    ground = ndimage.uniform_filter(ground, size=max(3, window // 3))
+    filled = _fill_holes(cv2, np.where(known, height, np.nan).astype(np.float32))
+    window = int(min(max(3, int(round(_GROUND_WINDOW_FRACTION * flight / cell)) | 1), 2 * max(shape) + 1))
+    ground = cv2.morphologyEx(filled, cv2.MORPH_OPEN, np.ones((window, window), np.uint8))
+    smooth = max(3, window // 3)
+    ground = cv2.blur(ground, (smooth, smooth))
     threshold = max(_RAISED_FRACTION * flight, _RAISED_MIN_M if units == "m" else 0.0)
     obstacle = known & ((filled - ground) > threshold)
     grids = {
@@ -55,8 +55,20 @@ def build_heightmap(vertices: NDArray[np.float64], level_json: Path, out: Path) 
         "flight_height": np.array(flight),
         "units": np.array(units),
     }
-    np.savez_compressed(out, **grids)
+    np.savez_compressed(out, **grids)  # type: ignore[arg-type]
     return grids
+
+
+def _fill_holes(cv2: object, grid: NDArray[np.float32]) -> NDArray[np.float32]:
+    """Fill NaN cells with the highest known neighbour, growing outwards until none are left (OpenCV only)."""
+    kernel = np.ones((3, 3), np.uint8)
+    for _ in range(4 * max(grid.shape)):
+        holes = np.isnan(grid)
+        if not holes.any():
+            break
+        grown = cv2.dilate(np.where(holes, -np.inf, grid).astype(np.float32), kernel)  # type: ignore[attr-defined]
+        grid = np.where(holes & np.isfinite(grown), grown, grid).astype(np.float32)
+    return np.nan_to_num(grid, nan=0.0)
 
 
 def _flight(level_json: Path, vertices: NDArray[np.float64]) -> tuple[float, str]:

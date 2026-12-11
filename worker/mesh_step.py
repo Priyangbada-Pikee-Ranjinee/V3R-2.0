@@ -1,7 +1,8 @@
-"""End-of-run step: turn the run's RGB-D bundle into a textured mesh and tell Blender about it.
+"""End-of-run step: turn the run's RGB-D bundle into a textured mesh and the dense Solv3R scene.
 
-This module does NOT mesh by itself (mesher/ does) and never fails the run: a mesh error becomes
-a report line with the command to retry.
+Both run as separate processes (python -m mesher, python -m showcase) with a time limit, so a
+library that hangs or crashes (Open3D, SciPy or torch next to ONNX Runtime DirectML on Windows)
+can never freeze the worker. A failure becomes a report line with the command to retry.
 """
 
 from __future__ import annotations
@@ -29,19 +30,16 @@ def build_run_mesh(
     """Build the mesh when enabled and a bundle exists; return the report line ('' when skipped)."""
     if live.build_mesh != "on" or not any(run.bundle_dir().glob("*.npz")):
         return ""
-    from mesher import MeshError, MeshOptions, build_mesh
-
     status("meshing", "building the textured 3D mesh (TSDF + full-res colours)", True)
-    options = MeshOptions(voxel_ratio=live.mesh_voxel_ratio, face_budget=live.mesh_face_budget)
-    try:
-        result = build_mesh(run.root, options)
-    except (MeshError, MemoryError, RuntimeError) as exc:
-        log.write(f"mesh failed: {exc}\n")
-        return f"Mesh failed: {exc} (try again with: python -m mesher {run.root})"
-    channel.send(MeshMessage(result.ply, result.faces, units))
+    command = [sys.executable, "-m", "mesher", str(run.root), "--voxel-ratio", str(live.mesh_voxel_ratio),
+               "--faces", str(live.mesh_face_budget)]  # fmt: skip
+    reply = _run_json(command, log, timeout_s=600)
+    if not reply.get("ok"):
+        return f"Mesh failed: {reply.get('error')} (try again with: python -m mesher {run.root})"
+    channel.send(MeshMessage(str(reply["ply"]), int(reply["faces"]), units))  # type: ignore[call-overload]
     line = (
-        f"{result.faces} faces from {result.frames} frames in {result.seconds:.1f} s "
-        f"(voxel {result.voxel:.3g}): `{result.ply}`"
+        f"{reply['faces']} faces from {reply['frames']} frames in {float(reply['seconds']):.1f} s "  # type: ignore[arg-type]
+        f"(voxel {float(reply['voxel']):.3g}): `{reply['ply']}`"  # type: ignore[arg-type]
     )
     status("meshing", "building the dense Solv3R scene and the 3D viewer", True)
     return line + "\n\n" + _showcase(run, log, channel)
@@ -49,18 +47,30 @@ def build_run_mesh(
 
 def _showcase(run: RunFolder, log: IO[str], channel: Channel) -> str:
     """Build the dense scene + browser viewer in a separate process (torch stays out of the worker)."""
-    command = [sys.executable, "-m", "showcase", str(run.root)]
+    reply = _run_json([sys.executable, "-m", "showcase", str(run.root)], log, timeout_s=900)
+    if reply.get("event") == "scene":
+        scene = str(run.root / "solv3r" / "scene.npz")
+        channel.send(ShowcaseMessage(scene, str(reply["viewer"]), int(reply["points"])))  # type: ignore[call-overload]
+        return f"Dense Solv3R scene: {reply['points']} points; open `solv3r/viewer.html` in a browser."
+    return f"Dense scene failed: {reply.get('error')} (retry: python -m showcase {run.root})"
+
+
+def _run_json(command: list[str], log: IO[str], timeout_s: float) -> dict[str, object]:
+    """Run a helper process; return its last JSON reply line, or {'error': ...} on failure or timeout."""
+    log.write(f"running: {' '.join(command)}\n")
+    log.flush()
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return f"Dense scene skipped: {exc}"
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout_s, check=False)
+    except subprocess.TimeoutExpired:
+        log.write(f"timed out after {timeout_s:.0f} s\n")
+        return {"error": f"took longer than {timeout_s / 60:.0f} minutes and was stopped"}
+    except OSError as exc:
+        return {"error": str(exc)}
     log.write(done.stderr[-4000:])
     for text in reversed(done.stdout.strip().splitlines()):
-        reply = json.loads(text) if text.startswith("{") else {}
-        if reply.get("event") == "scene":
-            scene = str(run.root / "solv3r" / "scene.npz")
-            channel.send(ShowcaseMessage(scene, str(reply["viewer"]), int(reply["points"])))
-            return f"Dense Solv3R scene: {reply['points']} points; open `solv3r/viewer.html` in a browser."
-        if reply.get("event") == "error":
-            return f"Dense scene failed: {reply['error']} (retry: python -m showcase {run.root})"
-    return f"Dense scene failed (exit {done.returncode}); see worker.log"
+        if text.startswith("{"):
+            try:
+                return dict(json.loads(text))
+            except json.JSONDecodeError:
+                continue
+    return {"error": f"exit code {done.returncode}; see worker.log"}

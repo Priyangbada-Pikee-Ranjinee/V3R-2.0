@@ -65,3 +65,21 @@ def test_short_first_window_lowers_the_anchors_and_selftest_resets(runner: Solv3
     assert out["points"].shape[0] == 3
     assert runner.warm_up(paths) > 0.0
     assert runner.reconstruct(paths[0:3])["points"].shape[0] == 3  # a fresh stream after the self-test
+
+
+def test_directml_safe_view_tokens_match_the_original() -> None:
+    """The patched view_tokens (no zero-size tensors, for DirectML) returns exactly the original values."""
+    from solv3r.network.network import Solv3RNetwork
+
+    from recon_server.compat import install_solv3r_directml_patch
+
+    assert install_solv3r_directml_patch()
+    original = Solv3RNetwork.view_tokens._v3r_original  # type: ignore[attr-defined]
+    torch.manual_seed(3)
+    net = Solv3RNetwork()
+    with torch.no_grad():
+        net.camera_token.normal_()
+        net.register_token.normal_()
+        expected = {(s, r): original(net, s, r) for s in (1, 2, 5) for r in (True, False)}
+        for (s, r), value in expected.items():
+            assert torch.equal(net.view_tokens(s, r), value), (s, r)

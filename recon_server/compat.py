@@ -31,3 +31,35 @@ def install_flex_attention_shim() -> bool:
     module.flex_attention = flex_attention  # type: ignore[attr-defined]
     sys.modules[module.__name__] = module
     return True
+
+
+def install_solv3r_directml_patch() -> bool:
+    """Replace Solv3RNetwork.view_tokens with a version that never builds an empty tensor.
+
+    Streaming encodes one view at a time (S = 1), and the original builds the non-reference
+    camera tokens with expand(1, S - 1, ...), a zero-size tensor that DirectML rejects in
+    torch.cat ("RuntimeError: The parameter is incorrect"). The replacement returns the same
+    values (tests/test_solv3r_runner.py checks it) on every device. Returns True if patched.
+    """
+    try:
+        import torch
+        from solv3r.network.network import Solv3RNetwork
+    except ImportError:
+        return False
+    if getattr(Solv3RNetwork.view_tokens, "_v3r_patched", False):
+        return True
+
+    def view_tokens(self: object, S: int, reference_first: bool = True) -> object:
+        camera = self.camera_token  # type: ignore[attr-defined]  # (1, 2, 1, C): reference, other
+        registers = self.register_token  # type: ignore[attr-defined]  # (1, 1, R, C)
+        reg = registers[0].repeat(S, 1, 1)
+        cam = camera[0, 1].unsqueeze(0).repeat(S, 1, 1)
+        if reference_first:
+            first = camera[0, 0].unsqueeze(0)
+            cam = first if S == 1 else torch.cat([first, cam[1:]], dim=0)
+        return torch.cat([cam, reg], dim=1)
+
+    view_tokens._v3r_patched = True  # type: ignore[attr-defined]
+    view_tokens._v3r_original = Solv3RNetwork.view_tokens  # type: ignore[attr-defined]
+    Solv3RNetwork.view_tokens = view_tokens  # type: ignore[method-assign]
+    return True

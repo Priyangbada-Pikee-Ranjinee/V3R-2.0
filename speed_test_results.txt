@@ -1,0 +1,9 @@
+ 
+---- Solv3R GPU (directml) ---- 
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+E:\projects - pikee\V3R-2.0\.venv-v3r\Lib\site-packages\torch\nn\functional.py:4094: UserWarning: The operator 'aten::_upsample_bicubic2d_aa.out' is not currently supported on the DML backend and will fall back to run on the CPU. This may have performance implications. (Triggered internally at C:\__w\1\s\pytorch-directml-plugin\torch_directml\csrc\dml\dml_cpu_fallback.cpp:17.)
+  return torch._C._nn._upsample_bicubic2d_aa(input, output_size, align_corners, scale_factors)
+{"event": "selftest", "device": "solv3r-S4:directml:privateuseone:0", "backend": "Solv3RRunner", "frames": 8, "load_ms": 6961, "first_window_ms": 19746, "second_window_ms": 15480}
+---- Solv3R CPU ---- 
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+{"event": "selftest", "device": "solv3r-S4:cpu:cpu", "backend": "Solv3RRunner", "frames": 8, "load_ms": 6769, "first_window_ms": 18670, "second_window_ms": 16696}

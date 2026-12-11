@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from recon_server.compat import install_solv3r_directml_patch
 from recon_server.dvlt_runner import RunnerError
 
 PATCH_SIZE = 14
@@ -39,6 +40,7 @@ class Solv3RRunner:
             from solv3r.streaming import PRESETS
         except ImportError as exc:
             raise RunnerError(f"Solv3R is not installed in this environment: {exc} (run 1_SETUP.bat)") from exc
+        install_solv3r_directml_patch()
         if preset not in PRESETS:
             raise RunnerError(f"unknown Solv3R preset {preset!r}; use one of {sorted(PRESETS)}")
         self._torch = torch

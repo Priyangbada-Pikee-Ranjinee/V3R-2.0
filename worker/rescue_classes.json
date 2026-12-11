@@ -1,0 +1,29 @@
+{
+  "_comment": "Maps detector label -> rescue category. Labels not listed here are ignored. Works for COCO YOLO (person, animals, vehicles, boat) and for YOLO-World exports with the rescue vocabulary in scripts/export_detector.py (adds tree, goat, buffalo, ...).",
+  "labels": {
+    "person": "human",
+    "child": "human",
+    "bird": "animal",
+    "cat": "animal",
+    "dog": "animal",
+    "horse": "animal",
+    "sheep": "animal",
+    "cow": "animal",
+    "elephant": "animal",
+    "bear": "animal",
+    "zebra": "animal",
+    "giraffe": "animal",
+    "goat": "animal",
+    "buffalo": "animal",
+    "chicken": "animal",
+    "duck": "animal",
+    "tree": "tree",
+    "palm tree": "tree",
+    "car": "vehicle",
+    "truck": "vehicle",
+    "bus": "vehicle",
+    "motorcycle": "vehicle",
+    "bicycle": "vehicle",
+    "boat": "boat"
+  }
+}

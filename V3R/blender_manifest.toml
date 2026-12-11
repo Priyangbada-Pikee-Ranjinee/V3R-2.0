@@ -1,0 +1,20 @@
+schema_version = "1.0.0"
+
+id = "V3R"
+version = "2.0.0"
+name = "V3R"
+tagline = "Live drone 3D mapping with rescue-target detection"
+maintainer = "V3R"
+type = "add-on"
+
+tags = ["3D View"]
+
+blender_version_min = "5.2.0"
+
+license = [
+    "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
+files = "Reads drone video and writes run folders (point clouds, target snapshots, reports)"
+network = "Reads live drone video streams (rtsp/rtmp/udp/http)"

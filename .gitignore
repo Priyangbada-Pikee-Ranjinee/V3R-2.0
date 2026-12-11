@@ -1,0 +1,15 @@
+*.zip
+venv/
+__pycache__/
+*.pyc
+.venv*/
+runs/
+models/*.onnx
+models/*.pt
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+app_settings.json
+
+*.onnx
+*.pt

@@ -135,6 +135,7 @@ class SceneView:
         self.colors = np.zeros((0, 3), np.uint8)
         self.path = np.zeros((0, 3), np.float32)
         self._drag: tuple[int, int, Orbit, bool] | None = None
+        self._photo: tk.PhotoImage | None = None
         self._pending = False
         self.label.bind("<ButtonPress-1>", lambda e: self._press(e, False))
         self.label.bind("<Shift-ButtonPress-1>", lambda e: self._press(e, True))
@@ -155,6 +156,15 @@ class SceneView:
         self.folder, self.orbit = folder, Orbit()
         self.schedule()
         return True
+
+    def clear(self, message: str) -> None:
+        """Forget the shown scene (a new run started) and show a message instead."""
+        self.points = np.zeros((0, 3), np.float32)
+        self.colors = np.zeros((0, 3), np.uint8)
+        self.path = np.zeros((0, 3), np.float32)
+        self.folder = None
+        self._photo = None
+        self.label.config(image="", text=message)
 
     def reset(self) -> None:
         """Return to the starting view."""
@@ -181,8 +191,9 @@ class SceneView:
         image = render_scene(self.points, self.colors, self.path, self.pins(), size, self.orbit)
         ok, png = cv2.imencode(".png", image)
         if ok:
-            self._photo = tk.PhotoImage(data=base64.b64encode(png.tobytes()).decode("ascii"), format="png")
-            self.label.config(image=self._photo, text="")
+            photo = tk.PhotoImage(data=base64.b64encode(png.tobytes()).decode("ascii"), format="png")
+            self._photo = photo
+            self.label.config(image=photo, text="")
 
     def _press(self, event: tk.Event, pan: bool) -> None:
         self._drag = (event.x, event.y, Orbit(**vars(self.orbit)), pan)

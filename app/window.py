@@ -428,6 +428,7 @@ class V3RApp:
         self.last_run = self.runner.start(config, REPO / "runs")
         self.rescue.reset(self.last_run)
         self.range_var.set("0")
+        self.scene.clear("The dense Solv3R 3D scene of this run appears here when the run and its mesh are done.")
         self.active, self.started_at = True, time.monotonic()
         self.start_button.config(text=_STOP)
         self.start_button.recolour(_RED, _RED_HOVER)
@@ -519,7 +520,36 @@ class V3RApp:
             self.start_button.recolour(_GREEN, _GREEN_HOVER)
             if self.runner.exit_code() not in (0, None):
                 self._status("failed", f"See {self.last_run}\\report.md and the .stderr.log next to it.")
+            else:
+                self._finish_scene()
         self.root.after(_POLL_MS, self._poll)
+
+    def _finish_scene(self) -> None:
+        """After a run: show its dense scene, or build it now if the run made a bundle but no scene."""
+        folder = self.last_run
+        if folder is None or self.scene.load(folder):
+            return
+        if not (folder / "mesh" / "mesh.json").is_file() or not list((folder / "bundle").glob("*.npz")):
+            return  # stopped early or not a Solv3R + mesh run: Build mesh makes everything later
+        self._status("meshing", "Building the dense 3D scene ...")
+        command = [self.runner.python, "-m", "showcase", str(folder)]
+        done: list[subprocess.CompletedProcess[str]] = []
+        threading.Thread(
+            target=lambda: done.append(
+                subprocess.run(command, cwd=REPO, capture_output=True, text=True, creationflags=_NO_WINDOW)
+            ),
+            daemon=True,
+        ).start()
+
+        def check() -> None:
+            if not done:
+                self.root.after(500, check)
+            elif self.scene.load(folder):
+                self._status("done", "Dense 3D scene ready - see the 3D VIEW tab")
+            else:
+                self._status("failed", "3D scene failed: " + (done[0].stdout or done[0].stderr).strip()[-200:])
+
+        self.root.after(500, check)
 
     def _apply(self, message: dict[str, object]) -> None:
         kind = message.get("type")

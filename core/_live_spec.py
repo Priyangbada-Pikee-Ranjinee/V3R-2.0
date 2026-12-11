@@ -34,6 +34,7 @@ LIVE_SPEC: tuple[tuple, ...] = (
     ("detector_input_size", "Detector size", int, 640, "px", (320, 1280), False, "YOLO export resolution"),
     ("detector_conf", "Detector confidence", float, 0.30, "ratio", (0.01, 1.0), True, "recall first for rescue"),
     ("detector_iou", "Detector NMS IoU", float, 0.50, "ratio", (0.05, 0.95), False, "standard NMS overlap"),
+    ("detector_tiles", "Detector tiles", int, 0, "n x n", (0, 4), True, "0 auto; small people from high up"),
     ("flight_altitude_m", "Flight altitude AGL", float, 0.0, "m", (0.0, 2000.0), False, "0 keeps relative units"),
     ("cloud_conf_quantile", "Cloud conf cut", float, 0.30, "ratio", (0.0, 0.95), True, "drop least-sure points"),
     ("cloud_points_per_frame", "Points per frame", int, 8000, "points", (100, 200000), False, "bounds Blender"),

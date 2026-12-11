@@ -67,18 +67,53 @@ def model_class_names(session: ort.InferenceSession) -> list[str]:
 class YoloDetector:
     """Letterbox, run and decode one YOLO ONNX model."""
 
-    def __init__(self, session: ort.InferenceSession, input_size: int, conf: float, iou: float) -> None:
-        """Wrap a session; a fixed model input size overrides input_size."""
+    def __init__(self, session: ort.InferenceSession, input_size: int, conf: float, iou: float, tiles: int = 1) -> None:
+        """Wrap a session; a fixed model input size overrides input_size.
+
+        tiles: 1 = whole frame only; n > 1 = also an n x n grid of overlapping tiles (small people seen
+        from high up get n times more pixels); 0 = choose n from the frame size.
+        """
         self.session = session
         self.names = model_class_names(session)
         model_input = session.get_inputs()[0]
         fixed = model_input.shape[-1]
         self.input_size = fixed if isinstance(fixed, int) else input_size
         self.input_name = model_input.name
-        self.conf, self.iou = conf, iou
+        self.conf, self.iou, self.tiles = conf, iou, tiles
+
+    @classmethod
+    def from_settings(cls, session: ort.InferenceSession, live: object) -> YoloDetector:
+        """Build the detector from the live settings (input size, confidence, IoU, tiles)."""
+        names = ("detector_input_size", "detector_conf", "detector_iou", "detector_tiles")
+        return cls(session, *(getattr(live, name) for name in names))
 
     def detect(self, image_bgr: NDArray[np.uint8]) -> list[Detection]:
-        """Return detections above the confidence threshold after NMS, in source pixels."""
+        """Return detections on the whole frame and on its tiles, merged by NMS, in source pixels."""
+        height, width = image_bgr.shape[:2]
+        found = self._detect_once(image_bgr)
+        for x0, y0, x1, y1 in tile_boxes(width, height, self._grid(width, height)):
+            for d in self._detect_once(image_bgr[y0:y1, x0:x1]):
+                bx0, by0, bx1, by1 = d.box
+                found.append(Detection(d.label, d.confidence, (bx0 + x0, by0 + y0, bx1 + x0, by1 + y0)))
+        return found if len(found) < 2 or self._grid(width, height) < 2 else self._merge(found)
+
+    def _grid(self, width: int, height: int) -> int:
+        """Return the tile grid side for a frame size (1 = no tiles)."""
+        if self.tiles >= 1:
+            return self.tiles
+        return int(min(3, max(1, round(max(width, height) / (1.6 * self.input_size)))))
+
+    def _merge(self, found: list[Detection]) -> list[Detection]:
+        """Keep one box per object across the frame and its tiles (per-label NMS)."""
+        labels = sorted({d.label for d in found})
+        xywh = [[d.box[0], d.box[1], d.box[2] - d.box[0], d.box[3] - d.box[1]] for d in found]
+        index = cv2.dnn.NMSBoxesBatched(
+            xywh, [d.confidence for d in found], [labels.index(d.label) for d in found], self.conf, self.iou
+        )
+        return [found[i] for i in np.asarray(index, dtype=int).reshape(-1)]
+
+    def _detect_once(self, image_bgr: NDArray[np.uint8]) -> list[Detection]:
+        """Return detections of one image above the confidence threshold after NMS, in its pixels."""
         tensor, ratio, pad = letterbox(image_bgr, self.input_size)
         output = np.asarray(self.session.run(None, {self.input_name: tensor})[0])
         boxes, scores, class_ids = self._decode(output)
@@ -120,6 +155,16 @@ class YoloDetector:
         x0, y0, x1, y1 = ((box - np.array([pad[0], pad[1], pad[0], pad[1]])) / ratio).tolist()
         clipped = (max(0.0, x0), max(0.0, y0), min(float(width), x1), min(float(height), y1))
         return Detection(self.names[class_id], score, clipped)
+
+
+def tile_boxes(width: int, height: int, grid: int, overlap: float = 0.2) -> list[tuple[int, int, int, int]]:
+    """Return grid x grid overlapping tiles (x0, y0, x1, y1) covering the frame (empty for grid < 2)."""
+    if grid < 2:
+        return []
+    tile_w, tile_h = int(width / (grid - (grid - 1) * overlap)), int(height / (grid - (grid - 1) * overlap))
+    xs = np.linspace(0, width - tile_w, grid).astype(int)
+    ys = np.linspace(0, height - tile_h, grid).astype(int)
+    return [(int(x), int(y), int(x) + tile_w, int(y) + tile_h) for y in ys for x in xs]
 
 
 def letterbox(image_bgr: NDArray[np.uint8], size: int) -> tuple[NDArray[np.float32], float, tuple[int, int]]:

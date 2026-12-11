@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SCALE_FILE = "scale.json"
-RAISED_FRACTION = 0.05  # a target this far above the ground (x flight height) is "raised" (roof, wall, tree)
-RAISED_MIN_M = 1.5
+RAISED_FRACTION = 0.08  # a target this far above the ground (x flight height) is "raised" (roof, wall, tree)
+RAISED_MIN_M = 2.0
 
 
 @dataclass(frozen=True)

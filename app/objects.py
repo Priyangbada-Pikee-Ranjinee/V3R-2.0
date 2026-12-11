@@ -17,6 +17,7 @@ CATEGORIES = ("human", "animal", "tree", "vehicle", "boat", "building", "hazard"
 _DEFAULTS: tuple[tuple[str, str, bool], ...] = (
     ("person", "human", True),
     ("child", "human", True),
+    ("pedestrian", "human", True),
     ("dog", "animal", True),
     ("cat", "animal", True),
     ("cow", "animal", True),
@@ -58,7 +59,7 @@ class ObjectList:
     """All words, plus the detection sensitivity (the detector confidence cut)."""
 
     objects: list[DetectObject]
-    confidence: float = 0.30
+    confidence: float = 0.25
 
     @staticmethod
     def load(path: Path) -> ObjectList:
@@ -68,7 +69,7 @@ class ObjectList:
             objects = [
                 DetectObject(str(o["word"]), str(o["category"]), bool(o.get("on", True))) for o in data["objects"]
             ]
-            return ObjectList(objects, float(data.get("confidence", 0.30)))
+            return ObjectList(objects, float(data.get("confidence", 0.25)))
         except (OSError, ValueError, KeyError, TypeError):
             return ObjectList([DetectObject(w, c, on) for w, c, on in _DEFAULTS])
 

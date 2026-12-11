@@ -32,6 +32,7 @@ class LiveSettings:
     detector_input_size: int
     detector_conf: float
     detector_iou: float
+    detector_tiles: int
     flight_altitude_m: float
     cloud_conf_quantile: float
     cloud_points_per_frame: int

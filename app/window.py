@@ -32,6 +32,7 @@ from app.runner import _NO_WINDOW, RunController, probe
 from app.scene_view import SceneView
 from app.state import AppSettings, LiveRun
 from app.theme import BG, CARD, MUTED, PANEL, FlatButton, Segmented, StatTile, StatusPill, card, label
+from app.video_player import VideoPlayer
 
 REPO = Path(__file__).resolve().parents[1]
 SETTINGS_FILE = REPO / "app_settings.json"
@@ -225,9 +226,17 @@ class V3RApp:
             chip.pack(side="right", padx=(6, 0))
             chip.bind("<Button-1>", self._legend_handler(name))
             self.legend[name] = chip
+        player_head = tk.Frame(camera_tab, bg=CARD)
+        player_head.pack(fill="x", padx=10, pady=(6, 4))
         self.camera = ImagePanel(
             camera_tab, "The latest video frame with detection boxes appears here during a run.", CARD
         )
+
+        def button(parent: tk.Frame, text: str, command: Callable[[], None]) -> tk.Button:
+            return FlatButton(parent, text, command, theme.RAISED, theme.RAISED_HOVER, bold=True, padx=10, pady=1)
+
+        self.player = VideoPlayer(player_head, self.camera.label, self.camera.caption, button)
+        self.player.play_button.configure(command=self._play)
 
     def _build_table(self, frame: tk.Frame) -> None:
         frame.pack(fill="x", pady=(10, 0))
@@ -614,7 +623,17 @@ class V3RApp:
             self._upsert_row(target)
         self.map.mark()
 
+    def _play(self) -> None:
+        if not self.player.active:
+            video = Path(self.settings.video) if self.settings.video else None
+            if video is None or not self.player.open(video, self.last_run or self._newest_run()):
+                messagebox.showinfo("V3R", "Choose a video file first (step 1).")
+                return
+        self.player.toggle()
+
     def _update_camera(self) -> None:
+        if self.player.active:
+            return
         frame = newest_boxed_frame(self.last_run) if self.active else None
         if frame is not None and frame != self.camera.path:
             index = frame.stem.replace("frame_", "").lstrip("0") or "0"

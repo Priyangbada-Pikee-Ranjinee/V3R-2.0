@@ -89,7 +89,7 @@ class Pipeline:
     def _run(self, run: RunFolder, log: IO[str], artifacts: RunArtifacts, global_map: GlobalMap) -> None:
         """Start detector, recon server and source, then loop until done or stopped."""
         live, session = self.live, make_session(self.config.detector_model, self.live.compute_backend)
-        detector = YoloDetector(session, live.detector_input_size, live.detector_conf, live.detector_iou)
+        detector = YoloDetector.from_settings(session, live)
         sampler = KeyframeSampler(live.keyframe_interval_s, live.min_sharpness, live.dvlt_image_size)
         stage = KeyframeStage(sampler, detector, load_class_map(self.config.class_map), artifacts, self.counters)
         engine = {"solv3r": "Solv3R", "dvlt": "Deja View"}[live.recon_backend]

@@ -112,3 +112,21 @@ def test_probe_reports_a_dead_stream_quickly() -> None:
     )
     reply = json.loads(done.stdout.strip().splitlines()[-1])
     assert done.returncode == 1 and reply["ok"] is False
+
+
+def test_tiles_find_a_small_person_the_whole_frame_misses(tmp_path: Path) -> None:
+    """A 24-px person in a 1920x1080 frame is too small at 640 px; 3x3 tiles find it once, in frame pixels."""
+    from tests.fakes.detector_onnx import colour_blob_detector
+    from worker.detector import tile_boxes
+
+    session = make_session(colour_blob_detector(tmp_path / "blobs.onnx"), "cpu_reference")
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    frame[700:724, 1300:1324] = (0, 0, 255)  # red in BGR: 8 px at 640 (score <= 0.25), >= 10 px per tile cell
+    assert YoloDetector(session, 640, conf=0.3, iou=0.5, tiles=1).detect(frame) == []
+    found = YoloDetector(session, 640, conf=0.3, iou=0.5, tiles=3).detect(frame)
+    assert [d.label for d in found] == ["person"]
+    x0, y0, x1, y1 = found[0].box
+    assert x0 < 1312 < x1 and y0 < 712 < y1
+    tiles = tile_boxes(1920, 1080, 3)
+    assert len(tiles) == 9 and tiles[0][:2] == (0, 0) and tiles[-1][2:] == (1920, 1080)
+    assert YoloDetector(session, 640, 0.3, 0.5, tiles=0)._grid(1920, 1080) == 2

@@ -1,0 +1,135 @@
+{
+ "objects": [
+  {
+   "word": "person",
+   "category": "human",
+   "on": true
+  },
+  {
+   "word": "child",
+   "category": "human",
+   "on": true
+  },
+  {
+   "word": "dog",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "cat",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "cow",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "goat",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "sheep",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "horse",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "buffalo",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "chicken",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "duck",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "bird",
+   "category": "animal",
+   "on": true
+  },
+  {
+   "word": "tree",
+   "category": "tree",
+   "on": true
+  },
+  {
+   "word": "palm tree",
+   "category": "tree",
+   "on": true
+  },
+  {
+   "word": "boat",
+   "category": "boat",
+   "on": true
+  },
+  {
+   "word": "car",
+   "category": "vehicle",
+   "on": true
+  },
+  {
+   "word": "truck",
+   "category": "vehicle",
+   "on": true
+  },
+  {
+   "word": "motorcycle",
+   "category": "vehicle",
+   "on": true
+  },
+  {
+   "word": "bicycle",
+   "category": "vehicle",
+   "on": true
+  },
+  {
+   "word": "fire",
+   "category": "hazard",
+   "on": true
+  },
+  {
+   "word": "smoke",
+   "category": "hazard",
+   "on": true
+  },
+  {
+   "word": "building",
+   "category": "building",
+   "on": false
+  },
+  {
+   "word": "collapsed building",
+   "category": "building",
+   "on": false
+  },
+  {
+   "word": "debris",
+   "category": "hazard",
+   "on": false
+  },
+  {
+   "word": "flood water",
+   "category": "hazard",
+   "on": false
+  },
+  {
+   "word": "gas cylinder",
+   "category": "hazard",
+   "on": false
+  }
+ ],
+ "confidence": 0.3
+}

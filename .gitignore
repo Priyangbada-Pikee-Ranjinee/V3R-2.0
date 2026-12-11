@@ -11,6 +11,7 @@ models/*.pt
 .ruff_cache/
 app_settings.json
 
+# model files made by the setup (large; never commit)
 *.onnx
 *.pt
 *.safetensors
